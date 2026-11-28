@@ -18,6 +18,7 @@ class Leg:
 	var turn_start: float
 	var turn_end: float
 	var rear := false
+	var follow_course := false
 	var samples := PackedVector3Array()
 
 	func progress(time: float) -> float:
@@ -33,9 +34,7 @@ class Leg:
 		var turn := ease_flight(inverse_lerp(turn_start, turn_end, u))
 		var yaw := lerp_angle(start_yaw, final_yaw, turn)
 		var pitch := start_pitch * (1.0 - turn)
-		var q := ease_flight(u)
-		var slope := 4.0 * (1.0 - 2.0 * q) if rear else 32.0 * q * (1.0 - q) * (1.0 - 2.0 * q)
-		var tangent := delta + bend * slope
+		var tangent := _tangent_at(time)
 		var authority := ease_flight(tangent.length() / 2.0) * ease_flight((u - 0.05) / 0.22) \
 			* (1.0 - ease_flight((u - 0.44) / 0.30))
 		var horizontal := Vector3(tangent.x, 6.0, tangent.z).length()
@@ -44,6 +43,18 @@ class Leg:
 		pitch += clampf(atan2(tangent.y, horizontal) - pitch, -0.34, 0.34) * authority
 		return Vector3(yaw, pitch, authority)
 
+
+	func course_attitude_at(time: float) -> Vector2:
+		var tangent := _tangent_at(time)
+		var horizontal := Vector2(tangent.x, tangent.z).length()
+		var yaw := atan2(-tangent.z, tangent.x) if horizontal > 0.01 else start_yaw
+		return Vector2(yaw, atan2(tangent.y, horizontal))
+
+
+	func _tangent_at(time: float) -> Vector3:
+		var q := ease_flight(progress(time))
+		var slope := 4.0 * (1.0 - 2.0 * q) if rear else 32.0 * q * (1.0 - q) * (1.0 - 2.0 * q)
+		return delta + bend * slope
 
 	static func ease_flight(value: float) -> float:
 		var t := clampf(value, 0.0, 1.0)
@@ -77,7 +88,7 @@ static func formation(slots: Array[Vector3], radii: PackedFloat32Array, goal: Ve
 static func plan(starts: PackedVector3Array, targets: PackedVector3Array, roles: Array[int],
 		radii: PackedFloat32Array, yaws: PackedFloat32Array, pitches: PackedFloat32Array,
 		yaw_rates: PackedFloat64Array, pitch_rates: PackedFloat64Array, final_yaw: float,
-		rear: bool, route_yaw: float, align_after: bool) -> Array[Leg]:
+		rear: bool, route_yaw: float, align_after: bool, follow_course := false) -> Array[Leg]:
 	var paths: Array[Leg] = []
 	var longest := 0.0
 	var attitude_time := 0.0
@@ -118,6 +129,7 @@ static func plan(starts: PackedVector3Array, targets: PackedVector3Array, roles:
 		leg.target = targets[i]
 		leg.delta = targets[i] - starts[i]
 		leg.rear = rear
+		leg.follow_course = follow_course
 		leg.duration = base_time + (i % 9) * (0.004 if parallel else 0.095)
 		leg.final_yaw = final_yaw
 		leg.turn_end = 0.96 if rear else 0.82
@@ -137,6 +149,12 @@ static func plan(starts: PackedVector3Array, targets: PackedVector3Array, roles:
 				leg.start_pitch = atan2(departure.y, maxf(0.01, planar))
 				ready = _launch_delay(Vector2(yaws[i], pitches[i]), Vector2(yaw_rates[i], pitch_rates[i]),
 					Vector2(leg.start_yaw, leg.start_pitch), angular_limit(roles[i]))
+			elif follow_course:
+				var departure := leg.course_attitude_at(0.0)
+				leg.start_yaw = departure.x
+				leg.start_pitch = departure.y
+				ready = _launch_delay(Vector2(yaws[i], pitches[i]), Vector2(yaw_rates[i], pitch_rates[i]),
+					departure, angular_limit(roles[i]))
 			leg.delay = ready + option.z
 			var count := ceili((leg.delay + leg.duration) / step) + 1
 			leg.samples.resize(count)

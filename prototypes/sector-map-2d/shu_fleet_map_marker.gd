@@ -24,6 +24,7 @@ const THUMB_VIEW_SPAN := 2.25
 var viewport: SubViewport
 var diameter: float
 var space_under_symbol := 0.0
+var orient_symbol := false
 var footprint := Rect2()
 var roster_roles: Array[int]
 var roster_textures: Array[ViewportTexture] = []
@@ -147,8 +148,12 @@ func draw(canvas: Node2D, center: Vector2, yaw: float, formation: Formation,
 		canvas.draw_texture_rect(roster_textures[roster_roles[i]], Rect2(-thumb * 0.5, thumb),
 			false, tint)
 	var point := symbol_position(center, roster_area(hull, scale_factor, count), scale_factor)
-	canvas.draw_set_transform(point, 0.0, Vector2.ONE * scale_factor)
-	_draw_symbol(canvas, Vector2.ZERO, formation, Color(accent, alpha))
+	var symbol_rotation := yaw + PI * 0.5 if orient_symbol else 0.0
+	canvas.draw_set_transform(point, symbol_rotation, Vector2.ONE * scale_factor)
+	var ink := Color(accent, alpha)
+	_draw_symbol(canvas, Vector2.ZERO, formation, ink)
+	if orient_symbol:
+		canvas.draw_line(Vector2(0.0, -15.0), Vector2(0.0, -10.0), ink, 2.5, true)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 

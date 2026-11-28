@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://three_faction_fleet_placement.gd" id="1"]
+
+[node name="ThreeFactionFleetPlacement" type="Node3D"]
+script = ExtResource("1")
+single_fleet_3d = true

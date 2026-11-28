@@ -53,11 +53,11 @@ var _end := 0.0
 var _clock_rate := 1.0
 var _align_on_arrival := false
 var _requested_facing: Variant = null
+var _requested_course_following := false
 
 
 func _init(anchor: Node3D, slots: Array[Vector3], roles: Array[int]) -> void:
 	_roles = roles
-	_slots = slots
 	for i in slots.size():
 		positions.append(anchor.transform * slots[i])
 		_slot_velocities.append(Vector3.ZERO)
@@ -67,11 +67,7 @@ func _init(anchor: Node3D, slots: Array[Vector3], roles: Array[int]) -> void:
 		_bow_rates.append(0.0)
 		_pitch_rates.append(0.0)
 		_radii.append(0.16 + Paths.LENGTHS[roles[i]] * 0.32)
-		var gap := INF
-		for j in slots.size():
-			if i != j:
-				gap = minf(gap, slots[i].distance_to(slots[j]))
-		_clearance.append(minf(1.2, 0.66 * gap))
+	set_formation_slots(slots)
 	_slot_samples = positions.duplicate()
 	yaw = anchor.rotation.y
 	position = Paths.footprint(_slot_samples, _radii)
@@ -79,9 +75,22 @@ func _init(anchor: Node3D, slots: Array[Vector3], roles: Array[int]) -> void:
 	anchor.position = position
 
 
-func move_to(_anchor: Node3D, point: Vector3, facing: Variant = null) -> void:
+func set_formation_slots(slots: Array[Vector3]) -> void:
+	assert(slots.size() == _roles.size())
+	_slots = slots
+	_clearance.resize(slots.size())
+	for i in slots.size():
+		var gap := INF
+		for j in slots.size():
+			if i != j:
+				gap = minf(gap, slots[i].distance_to(slots[j]))
+		_clearance[i] = minf(1.2, 0.66 * gap)
+
+
+func move_to(_anchor: Node3D, point: Vector3, facing: Variant = null, follow_course := false) -> void:
 	destination = Vector3(point.x, position.y, point.z)
 	_requested_facing = facing
+	_requested_course_following = follow_course
 	has_arrival_yaw = facing != null
 	if has_arrival_yaw:
 		arrival_yaw = float(facing)
@@ -190,7 +199,8 @@ func _begin_plan() -> void:
 	var travel_angle := absf(angle_difference(current, travel_yaw))
 	var finish_angle := absf(angle_difference(current, arrival_yaw))
 	maneuver = Maneuver.STANDARD
-	if translating:
+	var follow_course := _requested_course_following and translating
+	if translating and not follow_course:
 		var similar := finish_angle <= HEADING_SIMILAR
 		if travel_angle <= FRONT_LIMIT and similar:
 			maneuver = Maneuver.FORWARD
@@ -200,7 +210,7 @@ func _begin_plan() -> void:
 			maneuver = Maneuver.FLANK
 		elif has_arrival_yaw and similar and travel_angle >= REAR_LIMIT 				and displacement.length() >= maxf(65.0, 3.0 * _length_along(current)):
 			maneuver = Maneuver.REAR_LONG
-	_align_on_arrival = maneuver in [Maneuver.FORWARD, Maneuver.FRONT_REVERSE, Maneuver.FLANK]
+	_align_on_arrival = follow_course or maneuver in [Maneuver.FORWARD, Maneuver.FRONT_REVERSE, Maneuver.FLANK]
 	var targets := Paths.formation(_slots, _radii, destination, arrival_yaw)
 	var reshaping := false
 	if has_arrival_yaw:
@@ -215,7 +225,7 @@ func _begin_plan() -> void:
 			_finish_flight()
 		return
 	_legs = Paths.plan(_slot_samples, targets, _roles, _radii, headings, pitches, _bow_rates,
-		_pitch_rates, arrival_yaw, maneuver == Maneuver.REAR_LONG, travel_yaw, _align_on_arrival)
+		_pitch_rates, arrival_yaw, maneuver == Maneuver.REAR_LONG, travel_yaw, _align_on_arrival, follow_course)
 	if _legs.is_empty():
 		plan_failed = true
 		_finish_flight()
@@ -243,7 +253,11 @@ func _advance_flight(delta: float) -> void:
 		var path := _legs[i]
 		var target := path.position_at(_clock)
 		if _move_ship(i, target, delta):
-			if _align_on_arrival:
+			if path.follow_course:
+				var docked := _follow_leg_course(i, path, delta)
+				settled = settled and docked
+				actual_turning = actual_turning or not docked
+			elif _align_on_arrival:
 				if _clock >= path.delay + path.duration:
 					var docked := _steer_attitude(i, path.final_yaw, 0.0, delta)
 					settled = settled and docked
@@ -267,6 +281,9 @@ func _advance_flight(delta: float) -> void:
 	position = Paths.footprint(_slot_samples, _radii)
 	speed = position.distance_to(previous_position) / delta
 	yaw = _average_heading()
+	var drift := position - previous_position
+	if _legs[0].follow_course and Vector2(drift.x, drift.z).length() > delta * 0.15:
+		yaw = atan2(-drift.z, drift.x)
 	turning = not braking and _clock >= _end and actual_turning
 	if braking and (_clock_rate <= 0.0 or _clock >= _end):
 		_slot_velocities.fill(Vector3.ZERO)
@@ -277,6 +294,22 @@ func _advance_flight(delta: float) -> void:
 		yaw = arrival_yaw
 		_finish_flight()
 
+
+func _follow_leg_course(index: int, path: Paths.Leg, delta: float) -> bool:
+	if _clock < path.delay:
+		_steer_attitude(index, path.start_yaw, path.start_pitch, delta)
+		banks[index] = 0.0
+		return true
+	if _clock >= path.delay + path.duration:
+		banks[index] = 0.0
+		return _steer_attitude(index, path.final_yaw, 0.0, delta)
+	var attitude := path.course_attitude_at(_clock)
+	_bow_rates[index] = angle_difference(headings[index], attitude.x) / delta
+	_pitch_rates[index] = (attitude.y - pitches[index]) / delta
+	headings[index] = attitude.x
+	pitches[index] = attitude.y
+	banks[index] = clampf(_bow_rates[index] * 0.23, -0.27, 0.27)
+	return true
 
 func _align(delta: float) -> void:
 	var aligned := true
