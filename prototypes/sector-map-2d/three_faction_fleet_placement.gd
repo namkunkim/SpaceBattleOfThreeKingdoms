@@ -4,6 +4,7 @@ const TRANSIT_TERRAIN := preload("res://sector_transit_terrain.gd")
 const Combat := preload("res://tactical_fleet_combat.gd")
 const AttackOrders := preload("res://sector_fleet_attack.gd")
 const FireEffects := preload("res://siege_3d/fleet_fire_effects.gd")
+const ScreenRecorder := preload("res://sector_screen_recorder.gd")
 
 const WEI_COLOR := Color("#FFD37A")
 const SHU_COLOR := Color("#2C8967")
@@ -218,7 +219,7 @@ func _place_faction(faction: String, names: Array, ink: Color, center_x: float,
 
 func _build_navigation() -> HBoxContainer:
 	var toolbar := super._build_navigation()
-	toolbar.offset_left = -304.0
+	toolbar.offset_left = -402.0
 	var speed_label := Label.new()
 	speed_label.text = "속도"
 	speed_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -237,7 +238,50 @@ func _build_navigation() -> HBoxContainer:
 	speed_menu.item_selected.connect(func(index: int) -> void:
 		simulation_speed = speed_menu.get_item_id(index))
 	toolbar.add_child(speed_menu)
+	_build_recording_menu(toolbar)
 	return toolbar
+
+
+func _build_recording_menu(toolbar: HBoxContainer) -> void:
+	var recorder := ScreenRecorder.new()
+	recorder.name = "ScreenRecorder"
+	add_child(recorder)
+	var button := MenuButton.new()
+	button.name = "RecordingMenu"
+	button.text = "녹화"
+	button.custom_minimum_size.x = 91.0
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_override("font", label_font)
+	toolbar.add_child(button)
+	var menu := button.get_popup()
+	menu.add_theme_font_override("font", label_font)
+	menu.add_item("녹화 시작", 0)
+	menu.add_item("저장 폴더 열기", 1)
+	menu.id_pressed.connect(func(id: int) -> void:
+		if id == 0:
+			recorder.toggle()
+		else:
+			recorder.open_directory())
+
+	var status := Label.new()
+	status.add_theme_font_override("font", label_font)
+	status.add_theme_color_override("font_shadow_color", Color("#0a111c"))
+	status.add_theme_constant_override("shadow_offset_x", 1)
+	status.add_theme_constant_override("shadow_offset_y", 1)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	toolbar.get_parent().add_child(status)
+	status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	status.offset_left = -450.0
+	status.offset_right = -18.0
+	status.offset_top = 56.0
+	recorder.status_changed.connect(func() -> void:
+		var active := recorder.state == ScreenRecorder.State.RECORDING
+		var saving := recorder.state == ScreenRecorder.State.SAVING
+		button.text = "● 녹화 중" if active else "녹화"
+		button.tooltip_text = recorder.last_clip if not recorder.last_clip.is_empty() else "게임 화면 녹화"
+		menu.set_item_text(0, "녹화 중지" if active else "녹화 시작")
+		menu.set_item_disabled(0, saving)
+		status.text = recorder.message)
 
 
 func _build_tactics() -> void:
