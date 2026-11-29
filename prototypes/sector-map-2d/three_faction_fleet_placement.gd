@@ -20,6 +20,9 @@ const GROUP_SPACING := 28.0
 const FLEET_SHIP_COUNT := 20
 const SPEED_OPTIONS := [1, 2, 4, 8, 16]
 const ATTACK_LINK_DURATION := 0.52
+const THREE_D_VIEW_SPAN := 58.0
+const ORBIT_BLEND_START := 70.0
+const ORBIT_BLEND_END := 82.0
 const STOP_REPEAT := 3
 const ATTACK_TARGET_LABEL := 0
 const FIRE_ONCE := 1
@@ -50,6 +53,9 @@ var attack_target := -1
 var attack_sources: Array[int] = []
 var muzzle_origins: Dictionary[int, Vector3] = {}
 var attack_links: Dictionary[Vector3i, float] = {}
+var orbit_angles := Vector2.ZERO
+var orbit_pivot := Vector2.ZERO
+var orbit_dragging := false
 
 
 func _ready() -> void:
@@ -82,6 +88,71 @@ func build_asteroids() -> void:
 func _update_camera() -> void:
 	super._update_camera()
 	mapped_terrain.visible = map_opacity < 1.0
+	if span >= ORBIT_BLEND_END:
+		orbit_angles = Vector2.ZERO
+		orbit_dragging = false
+		return
+	if orbit_angles.is_zero_approx():
+		return
+
+	var weight := (1.0 - smoothstep(ORBIT_BLEND_START, ORBIT_BLEND_END, span)) \
+		* smoothstep(0.0, CAMERA_BLEND_DURATION, tilt_elapsed)
+	var yaw := orbit_angles.x * weight
+	var pitch := asin(camera.basis.z.y) + orbit_angles.y * weight
+	var radial := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var pivot := Vector3(focus.x, 0.0, focus.y)
+	camera.transform = Transform3D(Basis(right, radial.cross(right), radial),
+		pivot + radial * camera.position.distance_to(pivot))
+
+
+func _can_orbit() -> bool:
+	return not units.is_empty() and map_opacity <= 0.001
+
+
+func _game_point(pixel: Vector2) -> Variant:
+	var point: Variant = super._game_point(pixel)
+	if orbit_angles.is_zero_approx() or span >= ORBIT_BLEND_END:
+		return point
+	var pivot := Vector3(focus.x, 0.0, focus.y)
+	if point is Vector3 and absf(camera.basis.z.y) >= 0.16 and pivot.distance_to(point) <= span * 6.0:
+		return point
+	# Near the horizon, a pick ray may not meet the formation plane in front of the camera.
+	var view := get_viewport().get_visible_rect()
+	var offset := (pixel - view.get_center()) * span / maxf(view.size.y, 1.0)
+	var right := camera.basis.x
+	var ground_depth := Vector3(-right.z, 0.0, right.x)
+	return pivot + right * offset.x + ground_depth * offset.y
+
+
+func _handle_orbit_input(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		if event.button_index != MOUSE_BUTTON_LEFT:
+			return orbit_dragging
+		if not event.pressed:
+			var was_dragging := orbit_dragging
+			orbit_dragging = false
+			return was_dragging
+		if not (event.ctrl_pressed and _can_orbit()) or left_down or right_down or panning:
+			return false
+		_cancel_zoom()
+		orbit_pivot = focus
+		if not selected_units.is_empty():
+			var pivot := _active_unit().anchor.position
+			orbit_pivot = Vector2(pivot.x, pivot.z)
+		orbit_dragging = true
+		return true
+	if event is InputEventMouseMotion and orbit_dragging:
+		if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			orbit_dragging = false
+			return false
+		if event.ctrl_pressed:
+			focus = orbit_pivot
+			orbit_angles.x = wrapf(orbit_angles.x - event.relative.x * 0.006, -PI, PI)
+			orbit_angles.y = wrapf(orbit_angles.y - event.relative.y * 0.0045, -PI, PI)
+			_update_camera()
+		return true
+	return false
 
 func _build_formation() -> void:
 	super._build_formation()
@@ -232,6 +303,29 @@ func _choose_attack_weapon(id: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _handle_orbit_input(event):
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and not units.is_empty():
+		match event.keycode:
+			KEY_3:
+				spread_positions.clear()
+				_cancel_zoom()
+				var point := _active_unit().anchor.position
+				focus = Vector2(point.x, point.z)
+				span = THREE_D_VIEW_SPAN
+				_update_camera()
+				get_viewport().set_input_as_handled()
+				return
+			KEY_C:
+				if _can_orbit():
+					orbit_angles = Vector2.ZERO
+					orbit_dragging = false
+					_update_camera()
+					get_viewport().set_input_as_handled()
+					return
+			KEY_ESCAPE:
+				orbit_dragging = false
 	if attack_weapon >= 0:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_cancel_attack_targeting()
@@ -628,7 +722,9 @@ func _draw_fleet_labels() -> void:
 func _navigation_hint() -> String:
 	if attack_weapon >= 0:
 		return "Left: choose target   Right / Esc: cancel attack targeting"
-	return super._navigation_hint()
+	if _can_orbit():
+		return "Ctrl + left drag: orbit   C: reset view   Wheel: zoom   Middle drag: pan   Right: orders"
+	return super._navigation_hint() + "   3: 3D view"
 
 
 func _draw_fleet_overlay() -> void:
