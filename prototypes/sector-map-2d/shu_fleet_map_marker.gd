@@ -25,6 +25,7 @@ var viewport: SubViewport
 var diameter: float
 var space_under_symbol := 0.0
 var orient_symbol := false
+var tint_hulls := true
 var footprint := Rect2()
 var roster_roles: Array[int]
 var roster_textures: Array[ViewportTexture] = []
@@ -134,7 +135,7 @@ func symbol_position(center: Vector2, content: Rect2, scale_factor: float) -> Ve
 
 func draw(canvas: Node2D, center: Vector2, yaw: float, formation: Formation,
 		scale_factor: float, alpha: float, count: int, accent := Color.WHITE) -> void:
-	var tint := Color(Color.WHITE.lerp(accent, 0.44), alpha)
+	var tint := Color(Color.WHITE.lerp(accent, 0.44) if tint_hulls else Color.WHITE, alpha)
 	canvas.draw_set_transform(center, yaw, Vector2.ONE * scale_factor)
 	var size := Vector2.ONE * diameter
 	canvas.draw_texture_rect(viewport.get_texture(), Rect2(-size * 0.5, size), false,

@@ -14,6 +14,7 @@ const WU_NAMES := ["주유", "노숙", "여몽", "육손", "감녕",
 	"태사자", "황개", "정보", "주태", "능통"]
 
 const GROUP_SPACING := 28.0
+const FLEET_SHIP_COUNT := 20
 
 class FleetGroup:
 	var number: int
@@ -58,22 +59,33 @@ func _update_camera() -> void:
 	super._update_camera()
 	mapped_terrain.visible = map_opacity < 1.0
 
+func _build_formation() -> void:
+	super._build_formation()
+	# Include the fast craft in the 20-ship roster used on the map.
+	roles[FLEET_SHIP_COUNT - 1] = HULLS.find("fast")
+
+
 func _initialize_fleets() -> void:
 	fleet.hide()
-	# Share the preview textures across all fleets. Each fleet has its own hull instances.
-	var marker := FleetMarker.new(self, FleetMarker.FleetSize.SMALL, roles, ship_instances)
-	marker.orient_symbol = true
+	var wei_hulls: Array[Dictionary] = []
+	var wu_hulls: Array[Dictionary] = []
+	if not _build_hulls("wei", null, wei_hulls) or not _build_hulls("wu", null, wu_hulls):
+		get_tree().quit(1)
+		return
 	_place_faction("WEI", WEI_NAMES, WEI_COLOR, 0.0, 5, 470.0, 0.0,
-		FleetMarker.Formation.WEDGE, marker)
+		FleetMarker.Formation.WEDGE, wei_hulls)
 	_place_faction("SHU", SHU_NAMES, SHU_COLOR, 1740.0, 2, 490.0, PI,
-		FleetMarker.Formation.CIRCLE, marker)
+		FleetMarker.Formation.CIRCLE, ship_instances)
 	_place_faction("WU", WU_NAMES, WU_COLOR, -1740.0, 2, 490.0, 0.0,
-		FleetMarker.Formation.CRANE_WING, marker)
+		FleetMarker.Formation.CRANE_WING, wu_hulls)
 
 
 func _place_faction(faction: String, names: Array, ink: Color, center_x: float,
 		columns: int, column_spacing: float, heading: float, formation: FleetMarker.Formation,
-		marker: FleetMarker) -> void:
+		source_ships: Array[Dictionary]) -> void:
+	var marker := FleetMarker.new(self, FleetMarker.FleetSize.SMALL, roles, source_ships)
+	marker.orient_symbol = true
+	marker.tint_hulls = false
 	var row_count := ceili(float(names.size()) / columns)
 	for i in names.size():
 		var row := floori(float(i) / columns)
@@ -86,7 +98,7 @@ func _place_faction(faction: String, names: Array, ink: Color, center_x: float,
 		anchor.position = Vector3(x, 0.0, z)
 		anchor.rotation.y = heading
 		add_child(anchor)
-		_add_unit(anchor, _copy_hulls(anchor, 20), marker, formation)
+		_add_unit(anchor, _copy_hulls(anchor, FLEET_SHIP_COUNT, source_ships), marker, formation)
 		var unit: FleetUnit = units.back()
 		unit.affiliation = "%s 함대" % names[i]
 		unit.faction = faction

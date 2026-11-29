@@ -182,12 +182,14 @@ func _rank_position(rank: int, formation: FleetMarker.Formation) -> Vector2:
 			return Vector2(-3.5 - distance * 0.65, wing * distance * 2.15)
 
 
-func _copy_hulls(anchor: Node3D, count: int) -> Array[Dictionary]:
+func _copy_hulls(anchor: Node3D, count: int, source_ships: Array[Dictionary] = []) -> Array[Dictionary]:
+	if source_ships.is_empty():
+		source_ships = ship_instances
 	var batches: Dictionary[MultiMesh, MultiMesh] = {}
 	var sizes: Dictionary[MultiMesh, int] = {}
 	var copies: Array[Dictionary] = []
 	for i in count:
-		var source: MultiMesh = ship_instances[i].mesh
+		var source: MultiMesh = source_ships[i].mesh
 		sizes[source] = sizes.get(source, 0) + 1
 	for source in sizes:
 		var instances := MultiMesh.new()
@@ -201,7 +203,7 @@ func _copy_hulls(anchor: Node3D, count: int) -> Array[Dictionary]:
 		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		anchor.add_child(batch)
 	for i in count:
-		var original := ship_instances[i]
+		var original := source_ships[i]
 		copies.append({"mesh": batches[original.mesh], "index": original.index, "model": original.model})
 	return copies
 

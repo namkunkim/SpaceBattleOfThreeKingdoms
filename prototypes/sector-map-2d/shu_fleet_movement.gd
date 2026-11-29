@@ -172,11 +172,15 @@ func _build_formation() -> void:
 				roles.append((row + column + deck) % HULLS.size())
 
 func _build_ships() -> bool:
-	ship_instances.resize(slots.size())
+	return _build_hulls("shu", fleet, ship_instances)
+
+
+func _build_hulls(faction: String, parent: Node3D, instances: Array[Dictionary]) -> bool:
+	instances.resize(slots.size())
 	for role in HULLS.size():
-		var reference := load("res://models/shu-%s.glb" % HULLS[role]) as PackedScene
+		var reference := load("res://models/%s-%s.glb" % [faction, HULLS[role]]) as PackedScene
 		if reference == null:
-			push_error("Missing Shu hull: " + HULLS[role])
+			push_error("Missing %s hull: %s" % [faction, HULLS[role]])
 			return false
 		var model := reference.instantiate() as Node3D
 		var bounds := AABB()
@@ -203,13 +207,20 @@ func _build_ships() -> bool:
 					transforms[child] = transform_in_model * child.transform
 					stack.append(child)
 		model.free()
+		if surfaces.is_empty() or maxf(bounds.size.x, bounds.size.z) <= 0.0:
+			push_error("Empty %s hull: %s" % [faction, HULLS[role]])
+			return false
 		var merged := ArrayMesh.new()
+		merged.resource_name = "%s-%s" % [faction, HULLS[role]]
 		for surface in surfaces.values():
 			surface.commit(merged)
 		var hull_scale: float = LENGTHS[role] * FORMATION_SCALE / maxf(bounds.size.x, bounds.size.z)
 		var orientation := Basis.IDENTITY
 		if bounds.size.z > bounds.size.x:
 			orientation = Basis(Vector3.UP, PI / 2.0)
+		# The Wei exports face aft along the normalized hull axis.
+		if faction == "wei":
+			orientation = Basis(Vector3.UP, PI) * orientation
 		var basis := orientation.scaled(Vector3.ONE * hull_scale)
 		var multi := MultiMesh.new()
 		multi.transform_format = MultiMesh.TRANSFORM_3D
@@ -220,11 +231,12 @@ func _build_ships() -> bool:
 		for i in slots.size():
 			if roles[i] == role:
 				multi.set_instance_transform(ship, Transform3D(Basis.IDENTITY, slots[i]) * model_transform)
-				ship_instances[i] = {"mesh": multi, "index": ship, "model": model_transform}
+				instances[i] = {"mesh": multi, "index": ship, "model": model_transform}
 				ship += 1
-		var batch := MultiMeshInstance3D.new()
-		batch.multimesh = multi
-		batch.layers = 2
-		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fleet.add_child(batch)
+		if parent:
+			var batch := MultiMeshInstance3D.new()
+			batch.multimesh = multi
+			batch.layers = 2
+			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(batch)
 	return true
