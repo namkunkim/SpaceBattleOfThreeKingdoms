@@ -13,17 +13,24 @@ const OVERVIEW_FLASH_INTERVAL := 0.52
 var capacity := PackedFloat32Array()
 var life := PackedFloat32Array()
 var active_impacts: Dictionary[int, bool] = {}
-var overview_hits: Array[Dictionary] = [{}, {}]
-var overview_hit_age := PackedFloat32Array([INF, INF])
+var overview_hits: Array[Dictionary] = []
+var overview_hit_age := PackedFloat32Array()
 
 
 func reset(shu_count: int, wei_count: int) -> void:
-	capacity = PackedFloat32Array([shu_count * SHIP_LIFE, wei_count * SHIP_LIFE])
-	life = capacity.duplicate()
-	active_impacts.clear()
-	for side in 2:
+	reset_fleets(PackedInt32Array([shu_count, wei_count]))
+
+
+func reset_fleets(ship_counts: PackedInt32Array) -> void:
+	capacity.resize(ship_counts.size())
+	overview_hits.resize(ship_counts.size())
+	overview_hit_age.resize(ship_counts.size())
+	for side in ship_counts.size():
+		capacity[side] = ship_counts[side] * SHIP_LIFE
 		overview_hits[side] = {}
 		overview_hit_age[side] = INF
+	life = capacity.duplicate()
+	active_impacts.clear()
 
 
 func life_fraction(side: int) -> float:
@@ -31,7 +38,7 @@ func life_fraction(side: int) -> float:
 
 
 func resolve_hits(shots: Array[Dictionary], shu_count: int, delta := 0.0) -> void:
-	for side in 2:
+	for side in overview_hit_age.size():
 		overview_hit_age[side] += delta
 	var impacts: Dictionary[int, bool] = {}
 	for shot in shots:
@@ -40,7 +47,7 @@ func resolve_hits(shots: Array[Dictionary], shu_count: int, delta := 0.0) -> voi
 		var emitter: int = shot.emitter
 		impacts[emitter] = true
 		if not active_impacts.has(emitter):
-			var side := int(shot.target >= shu_count)
+			var side := int(shot.get("target_fleet", int(shot.target >= shu_count)))
 			life[side] = maxf(0.0, life[side] - DAMAGE[_weapon(shot)] * float(shot.get("damage_scale", 1.0)))
 			if overview_hit_age[side] >= OVERVIEW_FLASH_INTERVAL:
 				overview_hits[side] = shot
@@ -86,6 +93,30 @@ func draw_shot(canvas: Node2D, shot: Dictionary, start: Vector2, target: Vector2
 			var length := minf(9.0 * scale_factor, distance * phase)
 			canvas.draw_line(head - axis * length, head,
 				Color(color.lerp(Color.WHITE, 0.58), opacity * 0.66), maxf(0.85, 0.9 * scale_factor), true)
+
+
+static func draw_overview_fire_link(canvas: Node2D, weapon: Weapon, origin: Vector2,
+		target: Vector2, progress: float, opacity: float) -> void:
+	var offset := target - origin
+	var distance := offset.length()
+	if distance < 4.0:
+		return
+	var axis := offset / distance
+	var tint: Color = WEAPON_COLORS[weapon]
+	var intensity := opacity * (1.0 - smoothstep(0.35, 1.0, progress))
+	canvas.draw_line(origin, target, Color(tint, 0.20 * intensity), 4.0, true)
+	var trace := Color(tint, 0.76 * intensity)
+	if weapon == Weapon.LASER:
+		canvas.draw_line(origin, target, trace, 1.6, true)
+	else:
+		var dash_length := 10.0 if weapon == Weapon.MISSILE else 5.0
+		canvas.draw_dashed_line(origin, target, trace, 1.8, dash_length, true, true)
+
+	var pulse := clampf(progress / 0.8, 0.0, 1.0)
+	var head := origin.lerp(target, pulse)
+	var tail := head - axis * minf(distance * pulse, 24.0)
+	canvas.draw_line(tail, head, Color(tint, 0.52 * intensity), 5.0, true)
+	canvas.draw_line(tail, head, Color(tint.lerp(Color.WHITE, 0.75), intensity), 2.3, true)
 
 
 func draw_overview_flash(canvas: Node2D, point: Vector2, side: int, opacity: float, scale_factor: float) -> void:

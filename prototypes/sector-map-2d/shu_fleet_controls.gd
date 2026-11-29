@@ -55,6 +55,7 @@ var wheel_span := 0.0
 var focus := Vector2.ZERO
 var span := 0.0
 var paused := false
+var simulation_speed := 1
 var order := Order.NONE
 var panning := false
 var left_down := false
@@ -110,9 +111,12 @@ func _process(delta: float) -> void:
 		super._process(delta)
 		return
 	if not paused:
+		var movement_delta := delta * simulation_speed
+		if not single_fleet_3d:
+			movement_delta *= FLIGHT_TIME_SCALE
 		for unit in units:
 			if unit.motion.moving:
-				unit.motion.advance(unit.anchor, delta if single_fleet_3d else delta * FLIGHT_TIME_SCALE)
+				unit.motion.advance(unit.anchor, movement_delta)
 				_sync_ships(unit)
 	if visible_roster < desired_roster:
 		reveal_elapsed += delta
@@ -568,7 +572,7 @@ func _toggle_order(value: Order) -> void:
 	_set_order(Order.NONE if order == value else value)
 
 
-func _build_navigation() -> void:
+func _build_navigation() -> HBoxContainer:
 	var toolbar := HBoxContainer.new()
 	toolbar.name = "MapNavigation"
 	selection.get_parent().add_child(toolbar)
@@ -590,6 +594,7 @@ func _build_navigation() -> void:
 	var zoom_in := _make_button(toolbar, "+", font, Vector2(42.0, 32.0))
 	zoom_in.tooltip_text = "확대"
 	zoom_in.pressed.connect(_zoom_from_toolbar.bind(1.0 / 1.26))
+	return toolbar
 
 
 func _zoom_from_toolbar(ratio: float) -> void:

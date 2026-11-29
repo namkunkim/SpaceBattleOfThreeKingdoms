@@ -1,6 +1,9 @@
 extends "res://shu_fleet_controls.gd"
 
 const TRANSIT_TERRAIN := preload("res://sector_transit_terrain.gd")
+const Combat := preload("res://tactical_fleet_combat.gd")
+const AttackOrders := preload("res://sector_fleet_attack.gd")
+const FireEffects := preload("res://siege_3d/fleet_fire_effects.gd")
 
 const WEI_COLOR := Color("#FFD37A")
 const SHU_COLOR := Color("#2C8967")
@@ -15,6 +18,12 @@ const WU_NAMES := ["주유", "노숙", "여몽", "육손", "감녕",
 
 const GROUP_SPACING := 28.0
 const FLEET_SHIP_COUNT := 20
+const SPEED_OPTIONS := [1, 2, 4, 8, 16]
+const ATTACK_LINK_DURATION := 0.52
+const STOP_REPEAT := 3
+const ATTACK_TARGET_LABEL := 0
+const FIRE_ONCE := 1
+const FIRE_REPEAT := 2
 
 class FleetGroup:
 	var number: int
@@ -33,12 +42,27 @@ var gather_button: Button
 var group_formation_menu: OptionButton
 var label_font := SystemFont.new()
 var mapped_terrain: Node3D
+var attacks: AttackOrders
+var attack_effects: FireEffects
+var attack_popup: PopupMenu
+var attack_weapon := -1
+var attack_target := -1
+var attack_sources: Array[int] = []
+var muzzle_origins: Dictionary[int, Vector3] = {}
+var attack_links: Dictionary[Vector3i, float] = {}
 
 
 func _ready() -> void:
 	label_font.font_names = PackedStringArray(["Malgun Gothic", "Noto Sans CJK KR", "sans-serif"])
 	super._ready()
 	if not units.is_empty():
+		var ship_counts := PackedInt32Array()
+		for unit in units:
+			ship_counts.append(unit.ships.size())
+		attacks = AttackOrders.new(ship_counts)
+		attack_effects = FireEffects.new()
+		attack_effects.hide()
+		add_child(attack_effects)
 		_set_selection([])
 		_show_overview()
 
@@ -105,6 +129,30 @@ func _place_faction(faction: String, names: Array, ink: Color, center_x: float,
 		unit.ink = ink
 
 
+func _build_navigation() -> HBoxContainer:
+	var toolbar := super._build_navigation()
+	toolbar.offset_left = -304.0
+	var speed_label := Label.new()
+	speed_label.text = "속도"
+	speed_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	speed_label.add_theme_font_override("font", label_font)
+	toolbar.add_child(speed_label)
+	var speed_menu := OptionButton.new()
+	speed_menu.name = "SimulationSpeed"
+	speed_menu.custom_minimum_size.x = 68.0
+	speed_menu.focus_mode = Control.FOCUS_NONE
+	speed_menu.tooltip_text = "함대 이동 및 전투 속도"
+	speed_menu.add_theme_font_override("font", label_font)
+	speed_menu.get_popup().add_theme_font_override("font", label_font)
+	for speed in SPEED_OPTIONS:
+		speed_menu.add_item("%d×" % speed, speed)
+	speed_menu.select(0)
+	speed_menu.item_selected.connect(func(index: int) -> void:
+		simulation_speed = speed_menu.get_item_id(index))
+	toolbar.add_child(speed_menu)
+	return toolbar
+
+
 func _build_tactics() -> void:
 	super._build_tactics()
 	var column := panel.get_child(0) as VBoxContainer
@@ -135,7 +183,106 @@ func _build_tactics() -> void:
 	group_formation_menu.add_item("원형", FleetMarker.Formation.CIRCLE)
 	group_formation_menu.add_item("학익진", FleetMarker.Formation.CRANE_WING)
 	group_formation_menu.item_selected.connect(_change_group_formation)
+	_build_attack_menu(formation_row)
 	_update_group_controls()
+
+
+func _build_attack_menu(row: HBoxContainer) -> void:
+	var attack_button := MenuButton.new()
+	attack_button.text = "공격"
+	attack_button.custom_minimum_size = Vector2(88, 30)
+	attack_button.add_theme_font_override("font", label_font)
+	row.add_child(attack_button)
+	var weapons := attack_button.get_popup()
+	weapons.add_theme_font_override("font", label_font)
+	weapons.add_item("미사일", Combat.Weapon.MISSILE)
+	weapons.add_item("레일건", Combat.Weapon.RAILGUN)
+	weapons.add_item("레이저", Combat.Weapon.LASER)
+	weapons.add_separator()
+	weapons.add_item("연사 중지", STOP_REPEAT)
+	weapons.id_pressed.connect(_choose_attack_weapon)
+
+	attack_popup = PopupMenu.new()
+	attack_popup.name = "AttackMode"
+	attack_popup.add_theme_font_override("font", label_font)
+	attack_popup.hide_on_item_selection = false
+	attack_popup.add_item("", ATTACK_TARGET_LABEL)
+	attack_popup.set_item_disabled(0, true)
+	attack_popup.add_separator()
+	attack_popup.add_item("1회", FIRE_ONCE)
+	attack_popup.add_item("연사", FIRE_REPEAT)
+	attack_popup.id_pressed.connect(_confirm_attack)
+	attack_popup.popup_hide.connect(_cancel_attack_targeting)
+	add_child(attack_popup)
+
+
+func _choose_attack_weapon(id: int) -> void:
+	if id == STOP_REPEAT:
+		for source in selected_units:
+			attacks.stop(source)
+		return
+	if selected_units.is_empty():
+		return
+	attack_sources.assign(selected_units)
+	attack_weapon = id
+	_set_order(Order.NONE)
+	_clear_gestures()
+	panel.hide()
+	Input.set_default_cursor_shape(Input.CURSOR_CROSS)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if attack_weapon >= 0:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			_cancel_attack_targeting()
+		elif event is InputEventMouseButton:
+			match event.button_index:
+				MOUSE_BUTTON_RIGHT:
+					if event.pressed:
+						_cancel_attack_targeting()
+					get_viewport().set_input_as_handled()
+					return
+				MOUSE_BUTTON_LEFT:
+					if not event.pressed and not panning:
+						_choose_attack_target(event.position)
+					get_viewport().set_input_as_handled()
+					return
+	super._unhandled_input(event)
+
+
+func _choose_attack_target(point: Vector2) -> void:
+	var nearest := -1
+	var distance := INF
+	for index in _units_at(point):
+		if attack_sources.has(index) or attacks.combat.life[index] <= 0.0:
+			continue
+		var offset := point.distance_squared_to(_marker_center(index))
+		if offset < distance:
+			distance = offset
+			nearest = index
+	if nearest < 0:
+		return
+	attack_target = nearest
+	attack_popup.set_item_text(0, units[nearest].affiliation)
+	attack_popup.reset_size()
+	attack_popup.position = Vector2i(get_viewport().get_final_transform() * point)
+	attack_popup.popup()
+
+
+func _confirm_attack(mode: int) -> void:
+	if attack_target < 0 or (mode != FIRE_ONCE and mode != FIRE_REPEAT):
+		return
+	attacks.fire(attack_sources, attack_target, attack_weapon as Combat.Weapon, mode == FIRE_REPEAT)
+	attack_popup.hide()
+	_cancel_attack_targeting()
+
+
+func _cancel_attack_targeting() -> void:
+	if attack_weapon >= 0:
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	attack_weapon = -1
+	attack_target = -1
+	attack_sources.clear()
 
 
 func _set_selection(indices: Array[int]) -> void:
@@ -355,8 +502,120 @@ func _fleet_label_rect(index: int) -> Rect2:
 	return Rect2(area.get_center().x - width * 0.5 - 4.0, baseline - 13.0, width + 8.0, 17.0)
 
 
+func _process(delta: float) -> void:
+	super._process(delta)
+	if attacks == null:
+		return
+	if not paused:
+		attacks.advance(delta * simulation_speed)
+		_update_attack_links(delta)
+	attack_effects.visible = units[0].anchor.visible and not attacks.active_shots.is_empty()
+	var shots: Array[Dictionary] = []
+	var poses: Array[Transform3D] = []
+	var next_origins: Dictionary[int, Vector3] = {}
+	for sample in attacks.active_shots:
+		var source := units[int(sample.source)]
+		var source_ship: int = sample.source_ship
+		var motion: SingleFleetMotion = source.motion
+		var muzzle: Vector3 = muzzle_origins.get(sample.emitter,
+			motion.positions[source_ship] + Basis(Vector3.UP, motion.headings[source_ship]).x
+			* LENGTHS[source.roles[source_ship]] * FORMATION_SCALE * 0.5)
+		next_origins[sample.emitter] = muzzle
+		if not attack_effects.visible:
+			continue
+		var target := units[int(sample.target)]
+		var shot := sample.duplicate()
+		shot.source = poses.size()
+		poses.append(Transform3D(Basis.IDENTITY, muzzle))
+		shot.target = poses.size()
+		poses.append(Transform3D(Basis.IDENTITY, target.motion.positions[int(sample.target_ship)]))
+		shots.append(shot)
+	muzzle_origins = next_origins
+	if attack_effects.visible:
+		attack_effects.render(shots, poses, camera, 2.35)
+
+
+func _update_attack_links(delta: float) -> void:
+	for link in attack_links.keys():
+		var age := attack_links[link] + delta
+		if age >= ATTACK_LINK_DURATION:
+			attack_links.erase(link)
+		else:
+			attack_links[link] = age
+	for shot in attacks.launched_shots:
+		var link := Vector3i(shot.source, shot.target, shot.weapon)
+		attack_links[link] = 0.0
+
+
+func _draw_attack_links() -> void:
+	if marker_opacity <= 0.01:
+		return
+	for link in attack_links:
+		if camera.is_position_behind(units[link.x].anchor.position) \
+				or camera.is_position_behind(units[link.y].anchor.position):
+			continue
+		Combat.draw_overview_fire_link(selection, link.z as Combat.Weapon,
+			_marker_center(link.x), _marker_center(link.y),
+			attack_links[link] / ATTACK_LINK_DURATION, marker_opacity)
+
+
+func _tactical_attack_point(fleet_index: int, ship_index: int) -> Vector2:
+	var unit := units[fleet_index]
+	var position: Vector3 = unit.motion.positions[ship_index]
+	var offset := camera.unproject_position(position) - camera.unproject_position(unit.anchor.position)
+	return _marker_center(fleet_index) + (offset * 0.48).limit_length(28.0 * _unit_marker_scale(fleet_index))
+
+
+func _draw_attack_shots(impacts: bool) -> void:
+	if attacks == null or marker_opacity <= 0.01:
+		return
+	for shot in attacks.active_shots:
+		if shot.impact != impacts:
+			continue
+		var target := _tactical_attack_point(shot.target, shot.target_ship)
+		if impacts and target.y < 64.0:
+			continue
+		var origin := _tactical_attack_point(shot.source, shot.source_ship)
+		attacks.combat.draw_shot(selection, shot, origin, target, marker_opacity,
+			maxf(0.85, _unit_marker_scale(shot.target)))
+
+
+func _draw_fleet_impacts() -> void:
+	_draw_attack_shots(true)
+	if attacks == null or marker_opacity <= 0.01:
+		return
+	for index in units.size():
+		var shot := attacks.combat.overview_hits[index]
+		if shot.is_empty() or attacks.combat.overview_hit_age[index] >= Combat.OVERVIEW_FLASH_DURATION:
+			continue
+		var point := _tactical_attack_point(index, shot.target_ship)
+		if point.y >= 64.0:
+			attacks.combat.draw_overview_flash(selection, point, index, marker_opacity, _unit_marker_scale(index))
+
+
+func _draw_attack_life(index: int) -> void:
+	if attacks == null or marker_opacity <= 0.01 or attacks.combat.life_fraction(index) >= 1.0:
+		return
+	var unit := units[index]
+	var scale_factor := _unit_marker_scale(index)
+	var center := _marker_center(index)
+	var hull := unit.marker.hull_area(center, -unit.anchor.rotation.y, scale_factor)
+	var content := unit.marker.roster_area(hull, scale_factor, _unit_roster(index))
+	var symbol := unit.marker.symbol_position(center, content, scale_factor)
+	var offset := Vector2(-32.0, FleetMarker.SYMBOL_HALF_HEIGHT + 1.0) * scale_factor
+	var gauge := Rect2(symbol + offset, Vector2(64.0, 7.0) * scale_factor)
+	selection.draw_rect(gauge, Color("#451d2b", marker_opacity))
+	var fill := gauge.grow(-scale_factor)
+	fill.size.x *= attacks.combat.life_fraction(index)
+	selection.draw_rect(fill, Color(Combat.FORMATION_COLOR, marker_opacity))
+	selection.draw_rect(gauge, Color("#9c4655", marker_opacity), false, scale_factor)
+
+
 func _draw_fleet_labels() -> void:
+	_draw_attack_links()
+	_draw_attack_shots(false)
 	for i in units.size():
+		_draw_attack_life(i)
 		var rect := _fleet_label_rect(i)
 		if not rect.has_area():
 			continue
@@ -364,6 +623,12 @@ func _draw_fleet_labels() -> void:
 		selection.draw_rect(rect, Color("#101a29d9"))
 		selection.draw_string(label_font, rect.position + Vector2(4.0, 13.0),
 			unit.affiliation, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, unit.ink)
+
+
+func _navigation_hint() -> String:
+	if attack_weapon >= 0:
+		return "Left: choose target   Right / Esc: cancel attack targeting"
+	return super._navigation_hint()
 
 
 func _draw_fleet_overlay() -> void:
