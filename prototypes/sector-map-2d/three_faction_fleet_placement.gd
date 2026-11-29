@@ -44,7 +44,7 @@ var ungroup_button: Button
 var gather_button: Button
 var group_formation_menu: OptionButton
 var label_font := SystemFont.new()
-var mapped_terrain: Node3D
+var mapped_terrain: TRANSIT_TERRAIN
 var attacks: AttackOrders
 var attack_effects: FireEffects
 var attack_popup: PopupMenu
@@ -73,21 +73,25 @@ func _ready() -> void:
 		_show_overview()
 
 
-func build_clouds() -> void:
+func build_background_stars() -> void:
 	mapped_terrain = TRANSIT_TERRAIN.new()
 	mapped_terrain.name = "MappedTerrain"
 	add_child(mapped_terrain)
+	mapped_terrain.build_background_stars()
+
+
+func build_clouds() -> void:
 	mapped_terrain.build_gas(map, MAP_SCRIPT.MAP)
 
 
 func build_asteroids() -> void:
-	super.build_asteroids()
-	mapped_terrain.build_rock_details(map)
+	mapped_terrain.build_rocks(map)
 
 
 func _update_camera() -> void:
 	super._update_camera()
 	mapped_terrain.visible = map_opacity < 1.0
+	_update_terrain_focus()
 	if span >= ORBIT_BLEND_END:
 		orbit_angles = Vector2.ZERO
 		orbit_dragging = false
@@ -104,6 +108,18 @@ func _update_camera() -> void:
 	var pivot := Vector3(focus.x, 0.0, focus.y)
 	camera.transform = Transform3D(Basis(right, radial.cross(right), radial),
 		pivot + radial * camera.position.distance_to(pivot))
+
+
+func _update_terrain_focus() -> void:
+	var pivot := Vector3(focus.x, 0.0, focus.y)
+	var clearance := 0.0
+	if _can_orbit():
+		var focus_distance_squared := pow(span * 0.23, 2.0)
+		for unit in units:
+			if unit.anchor.position.distance_squared_to(pivot) <= focus_distance_squared:
+				clearance = clampf(span * 0.29, 7.5, 18.0)
+				break
+	mapped_terrain.set_fleet_focus(pivot, clearance)
 
 
 func _can_orbit() -> bool:
@@ -598,6 +614,8 @@ func _fleet_label_rect(index: int) -> Rect2:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	if _can_orbit():
+		_update_terrain_focus()
 	if attacks == null:
 		return
 	if not paused:

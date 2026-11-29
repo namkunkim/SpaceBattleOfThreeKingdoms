@@ -142,6 +142,11 @@ func build_environment() -> void:
 	light.light_color = Color("#ffe5c5")
 	light.light_energy = 1.22
 	add_child(light)
+	build_background_stars()
+	build_clouds()
+
+
+func build_background_stars() -> void:
 	var sky := ImmediateMesh.new()
 	var star_material := StandardMaterial3D.new()
 	star_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -156,7 +161,6 @@ func build_environment() -> void:
 	var stars := MeshInstance3D.new()
 	stars.mesh = sky
 	add_child(stars)
-	build_clouds()
 
 
 func build_clouds() -> void:
