@@ -462,11 +462,12 @@ func _select_on_release(point: Vector2, additive: bool) -> void:
 	for index in hits:
 		if not result.has(index):
 			result.append(index)
+	panel.hide()
 	_set_selection(result)
 
 
 func _summary_area() -> Rect2:
-	return Rect2() if marker_opacity > 0.02 else Rect2(20, 70, 216, 34)
+	return Rect2(20, 70, 216, 34)
 
 
 func _finish_right_click(point: Vector2) -> void:

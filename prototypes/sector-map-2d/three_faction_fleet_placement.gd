@@ -149,7 +149,6 @@ func _set_selection(indices: Array[int]) -> void:
 			if not expanded.has(member):
 				expanded.append(member)
 	super._set_selection(expanded)
-	panel.visible = not selected_units.is_empty()
 	_update_group_controls()
 
 
