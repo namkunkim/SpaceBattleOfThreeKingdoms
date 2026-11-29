@@ -1,13 +1,17 @@
 extends "res://shu_fleet_controls.gd"
 
+const TRANSIT_TERRAIN := preload("res://sector_transit_terrain.gd")
+
 const WEI_COLOR := Color("#FFD37A")
 const SHU_COLOR := Color("#2C8967")
 const WU_COLOR := Color("#1DCAE5")
 
 const WEI_NAMES := ["하후돈", "하후연", "조인", "장료", "서황",
 	"장합", "순욱", "곽가", "가후", "정욱"]
-const SHU_NAMES := ["관우", "장비", "조운", "제갈량", "방통"]
-const WU_NAMES := ["주유", "노숙", "여몽", "육손", "감녕"]
+const SHU_NAMES := ["관우", "장비", "조운", "제갈량", "방통",
+	"황충", "마초", "위연", "강유", "왕평"]
+const WU_NAMES := ["주유", "노숙", "여몽", "육손", "감녕",
+	"태사자", "황개", "정보", "주태", "능통"]
 
 const GROUP_SPACING := 28.0
 
@@ -27,6 +31,7 @@ var ungroup_button: Button
 var gather_button: Button
 var group_formation_menu: OptionButton
 var label_font := SystemFont.new()
+var mapped_terrain: Node3D
 
 
 func _ready() -> void:
@@ -36,6 +41,22 @@ func _ready() -> void:
 		_set_selection([])
 		_show_overview()
 
+
+func build_clouds() -> void:
+	mapped_terrain = TRANSIT_TERRAIN.new()
+	mapped_terrain.name = "MappedTerrain"
+	add_child(mapped_terrain)
+	mapped_terrain.build_gas(map, MAP_SCRIPT.MAP)
+
+
+func build_asteroids() -> void:
+	super.build_asteroids()
+	mapped_terrain.build_rock_details(map)
+
+
+func _update_camera() -> void:
+	super._update_camera()
+	mapped_terrain.visible = map_opacity < 1.0
 
 func _initialize_fleets() -> void:
 	fleet.hide()
