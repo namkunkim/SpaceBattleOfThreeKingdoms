@@ -551,6 +551,7 @@ func _run() -> void:
 	quit(0 if failures == 0 else 1)
 
 func _check_sector_hex(battle: Node) -> void:
+	const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
 	var full_zoom: float = battle.cam_z
 	var full_result := _hex_combat_probe(battle.sim)
 	var fleet_state: FleetState = battle.sim.st.flag(0)
@@ -560,6 +561,8 @@ func _check_sector_hex(battle: Node) -> void:
 	var fleet_view = battle.by_id(fleet_state.id)
 	var cell := grid.cell(fleet_position / grid_scale)
 	var cell_center := grid.center(cell) * grid_scale
+	_check(is_equal_approx(grid.WIDTH * grid_scale, CombatHex.CELL_DISTANCE)
+		and CombatHex.cell(fleet_position) == cell, "2D visible hexes use the same spacing and coordinates as combat range cells")
 	_check(full_result.size() == 7 and full_result.all(func(entry): return entry), "2D applies fixed hex limits to four weapons and detection")
 	var tested_zooms: Array[float] = []
 	var markers_fit := true

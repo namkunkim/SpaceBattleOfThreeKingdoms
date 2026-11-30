@@ -21,7 +21,7 @@
 | [x] | 통행 불가 영역을 2D 배경과 일치 | 소행성·가스 밀집 구역의 실제 차단 부분을 붉게 채웠다. 장애물 경계가 헥사를 가로지르는 곳은 막힌 부분만 채운다. | [밀집 금지 구역](evidence/red-cliffs-3d-map-port/density-navigation/01-dense-regions.png) |
 | [x] | 녹화에서 목적지에 도달하지 않던 문제 분석 | 명령은 수신됐으나 이전 장애물이 목적지를 막고 있었다. 밀도 기준으로 지형을 맞춘 뒤 세 경로가 열렸고, 마초 함대의 실제 도착을 재현했다. | [영상 속 직선 항로 재현](evidence/red-cliffs-3d-map-port/density-navigation/02-clear-recorded-route.png) |
 | [x] | 좌측 하단 HUD 미니맵에 배경과 함대 표시 | 성운·소행성·성계 위치 위에 함대와 현재 화면 범위를 그린다. 확인된 적은 함대 기호, 추정 접촉은 빈 원으로 표시하고 놓친 접촉은 숨긴다. | [미니맵 화면](evidence/red-cliffs-3d-map-port/sector-minimap/sector-minimap.png) |
-| [x] | 선택한 함대의 탐지·무기 범위 표시 | 2D 성계의 선택 함대에 탐지·레일건·미사일·전투기·레이저의 범위 경계를 표시한다. 같은 사거리는 한 경계에 이름을 묶어 표시한다. | [선택](evidence/red-cliffs-3d-map-port/selected-ranges/01-selected-ranges.png) · [선택 해제](evidence/red-cliffs-3d-map-port/selected-ranges/02-no-selection.png) |
+| [x] | 선택한 함대의 탐지·무기 범위 표시 | 선택한 함대의 탐지·레일건·미사일·전투기·레이저 범위를 화면의 24단위 헥사 경계에 맞춰 표시한다. 같은 사거리는 한 경계에 이름을 묶어 표시한다. | [선택](evidence/red-cliffs-3d-map-port/range-grid-alignment/01-selected-ranges.png) · [선택 해제](evidence/red-cliffs-3d-map-port/range-grid-alignment/02-no-selection.png) |
 | [x] | 원격 브랜치 `codex/main_poc_integration` 생성 | 적벽대전 3D 포팅, 미니맵과 선택 범위 표시를 묶어 게시한다. | [원격 브랜치](https://github.com/namkunkim/SpaceBattleOfThreeKingdoms/tree/codex/main_poc_integration) |
 
 아스트라의 영상 검토 결과는 해당 녹화의 테스트 범위에 해당한다. 초기 검증 영상 중 헥사 경유 이동과 고정 3개 선체 표시는 이후 요청으로 바뀌었으며, 표는 현재 기준을 사용한다.

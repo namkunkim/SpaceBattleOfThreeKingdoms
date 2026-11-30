@@ -233,3 +233,7 @@
 
 - [x] 성운·소행성·성계가 보이는 축소 지도 위에 함대 기호와 현재 카메라 범위를 표시한다. 미니맵 클릭은 지도 좌표에 대응한다. 확인된 적과 추정 접촉은 탐지 결과에서 공개된 위치로 그리며, 놓친 접촉은 숨긴다. [미니맵](evidence/red-cliffs-3d-map-port/sector-minimap/sector-minimap.png)
 - [x] 2D 성계에서 선택된 아군의 탐지·레일건·미사일·전투기·레이저 경계를 표시한다. 헥사 모드에서는 실제 판정 칸에 맞추며, 같은 거리의 항목은 이름을 묶고 선택을 해제하면 범위를 숨긴다. [선택](evidence/red-cliffs-3d-map-port/selected-ranges/01-selected-ranges.png) · [선택 해제](evidence/red-cliffs-3d-map-port/selected-ranges/02-no-selection.png)
+
+## 30. 사거리 경계와 2D 격자 일치
+
+- [x] 2D 화면 격자, 칸 중심 이동 목적지, 탐지·사거리 경계에 인접 중심 간격 24인 동일한 전장 좌표 격자를 사용한다. 선택 함대의 탐지와 무기 범위 선은 그 격자의 칸 경계를 따라 그려진다. [격자와 범위 경계](evidence/red-cliffs-3d-map-port/range-grid-alignment/01-selected-ranges.png)

@@ -20,8 +20,6 @@ const VOLLEY_WINDOW := 0.5
 const MAP_LINK_TIME := 0.65
 const HEX_DOT_STEP := 5.0
 const HEX_DOT_SIZE := 1.25
-const HEX_REFERENCE_VIEW := Vector2(1600.0, 900.0)
-const HEX_REFERENCE_WIDTH := 17.5
 const HEX_OFFSET_SETTLE_TIME := 0.16
 const HEX_MARKER_WIDTH_RATIO := 0.60
 var _hex_grid_key: Array = []
@@ -222,8 +220,8 @@ func _draw_selected_ranges(fleet: BattleViewModel.FleetView) -> void:
 		index += 1
 
 func _draw_combat_hex_boundary(position: Vector2, reach: int, angle: float, ink: Color) -> Vector2:
-	var scale := CombatHex.CELL_DISTANCE / Hex.WIDTH
-	var origin := Hex.cell(position / scale)
+	var scale := hex_scale()
+	var origin := CombatHex.cell(position)
 	var lines := PackedVector2Array()
 	var label := Hex.center(origin) * scale
 	var direction := Vector2.from_angle(angle)
@@ -278,13 +276,11 @@ func _draw_navigation_blockers() -> void:
 		draw_string(font, top_left + Vector2(8, font.get_ascent(15) + 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffd6c4"))
 
 func hex_scale() -> float:
-	var field_size: Vector2 = battle.field()
-	var reference_zoom := minf(field_size.x / HEX_REFERENCE_VIEW.x, field_size.y / HEX_REFERENCE_VIEW.y)
-	return HEX_REFERENCE_WIDTH * reference_zoom / Hex.WIDTH
+	return CombatHex.GRID_SCALE
 
 func hex_center(point: Vector2) -> Vector2:
 	var scale := hex_scale()
-	return Hex.center(Hex.cell(point / scale)) * scale
+	return Hex.center(CombatHex.cell(point)) * scale
 
 func _hex_map_active() -> bool:
 	return battle.sector_hex_active() and battle.rig.detail_blend <= 0.001
