@@ -563,7 +563,7 @@ func _check_sector_hex(battle: Node) -> void:
 	var cell_center := grid.center(cell) * grid_scale
 	_check(is_equal_approx(grid.WIDTH * grid_scale, CombatHex.CELL_DISTANCE)
 		and CombatHex.cell(fleet_position) == cell, "2D visible hexes use the same spacing and coordinates as combat range cells")
-	_check(full_result.size() == 7 and full_result.all(func(entry): return entry), "2D applies fixed hex limits to four weapons and detection")
+	_check(full_result.size() == 8 and full_result.all(func(entry): return entry), "2D applies fixed short and long weapon limits and three detection cases")
 	var tested_zooms: Array[float] = []
 	var markers_fit := true
 	var fleet_stays_in_cell := true
@@ -656,7 +656,7 @@ func _check_sector_hex(battle: Node) -> void:
 	_check(map.visible and map.zoom > 0.65 and map.get_parent() == battle.sector_overlay,
 		"zoomed 2D map draws at the live scale on the canvas")
 	_check(not battle.cmds.hex_destinations and battle.sim.sector_hex_ranges
-		and is_equal_approx(state.ranges.get("line_fire", 0.0), 48.0), "2D restores its hex setting and weapon range")
+		and is_equal_approx(state.ranges.get("line_fire", 0.0), 24.0), "2D restores its hex setting and weapon range")
 	var detail_width: float = hex.WIDTH * battle.sector_overlay.hex_scale() / battle.cam_z
 	_check(detail_width > initial_width and is_equal_approx(battle.sector_overlay.hex_scale(), scale),
 		"2D hex grows on screen while keeping its world width")
@@ -684,7 +684,7 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 	sim.detect.contacts[0].erase(target.id)
 	var origin := Rules.Grid.center(Vector2i(8, 8)) * (Rules.CELL_DISTANCE / Rules.Grid.WIDTH)
 	var ally_fleets := sim.st.fleets.filter(func(fleet): return fleet.side == 0)
-	var expected := {"line_fire": 2, "intercept": 3, "torpedo": 3, "artillery": 4, "fighter": 3}
+	var expected := {"line_fire": 1, "intercept": 1, "torpedo": 1, "artillery": 2, "fighter": 2}
 	for category in expected:
 		var sources := ally_fleets.filter(func(fleet): return not sim.salvo.platforms(fleet, category).is_empty())
 		var source: FleetState = ally_fleets.front() if sources.is_empty() else sources.front()
@@ -703,23 +703,30 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 		source.pos = original_position
 		source.heading = original_heading
 		source.equip = original_equipment
-	for scout in [false, true]:
+	for support in ["ordinary", "equipped", "skill"]:
 		var source: FleetState = ally_fleets.front()
 		var original_position := source.pos
 		var original_equipment := source.equip
 		var original_stages := source.stages
+		var original_fx := source.fx
 		source.stages = original_stages.duplicate()
 		source.stages.erase("SHP-06")
-		source.equip = "FAST-EQ-RECON" if scout else ""
+		source.equip = "FAST-EQ-RECON" if support == "equipped" else ""
+		if support == "skill":
+			source.fx = [{"e": {"reveal_radius": 168, "reveal_orders": true}}]
 		source.pos = origin
-		var cells := 4 if scout else 2
+		var cells := 2 if support == "ordinary" else 3
 		target.pos = origin + Vector2.RIGHT * (cells * Rules.CELL_DISTANCE)
 		var accepted := sim.detect.in_view(source, target)
+		if support == "skill":
+			accepted = accepted and sim.skills.reveals(source.side, target) and sim.skills.reveals(source.side, target, true)
 		target.pos += Vector2.RIGHT * Rules.CELL_DISTANCE
-		results.append(accepted and not sim.detect.in_view(source, target) and sim.detect.score(1000, source, target) < 0)
+		results.append(accepted and not sim.detect.in_view(source, target) and sim.detect.score(1000, source, target) < 0
+			and (support != "skill" or not sim.skills.reveals(source.side, target, true)))
 		source.pos = original_position
 		source.stages = original_stages
 		source.equip = original_equipment
+		source.fx = original_fx
 	target.pos = original_target
 	if not stored.is_empty():
 		sim.detect.contacts[0][target.id] = stored

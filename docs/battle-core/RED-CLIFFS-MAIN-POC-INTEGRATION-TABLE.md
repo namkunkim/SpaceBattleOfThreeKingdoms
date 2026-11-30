@@ -15,7 +15,7 @@
 | [x] | 화면 녹화 | 전투 화면에서 MP4 녹화를 시작·중지하고 저장 폴더를 열 수 있다. | [녹화 버튼 검증](evidence/red-cliffs-3d-map-port/scale-lanes-recording/05-recording-button.mp4) |
 | [x] | 2D 확대 시 배경이 캡처 이미지처럼 보이는 문제 | 현재 줌에 맞춰 성계 배경과 소행성, 성계 상세를 그린다. POC의 3D 배경 업데이트도 반영했다. | [2D 배경 비교](evidence/red-cliffs-3d-map-port/hex-live-background/02-2d-zoom-comparison.jpg) |
 | [x] | 2D 격자 점선 및 표시 체크박스 | 가는 점선과 **헥사 선 표시** 체크박스를 제공한다. 체크박스는 격자 선의 표시만 바꾼다. | [격자 켬](evidence/red-cliffs-3d-map-port/hex-line-display/01-dotted-grid.png) · [격자 끔](evidence/red-cliffs-3d-map-port/hex-line-display/02-grid-hidden.png) |
-| [x] | 고정 사거리·탐지와 3D 기존 규칙 | 2D 헥사 판정에서 1칸은 전장 좌표 24다. 레이저 2, 레일건 3, 미사일 4, 함재기 3칸이며 일반 탐지 2, 정찰 탐지 4칸이다. 줌은 판정에 영향을 주지 않는다. | [2D 사거리](evidence/red-cliffs-3d-map-port/fixed-hex-ranges/01-overview.png) · [3D 사거리](evidence/red-cliffs-3d-map-port/fixed-hex-ranges/03-3d.png) |
+| [x] | 고정 사거리·탐지와 3D 기존 규칙 | 2D 헥사에서 1칸은 전장 좌표 24다. 레이저·레일건·뇌격 1칸, 미사일·함재기 2칸이며 일반 탐지 2칸, 탐지 지원 함선 또는 활성 탐지 스킬 적용 시 3칸이다. | [2D 사거리](evidence/red-cliffs-3d-map-port/close-hex-combat/01-selected-ranges.png) · [3D 사거리](evidence/red-cliffs-3d-map-port/fixed-hex-ranges/03-3d.png) |
 | [x] | 정지 함대를 같은 헥사에 표시하고 줌 비율 고정 | 정지한 함대는 같은 칸에 머무른다. 선택 테두리의 폭은 헥사 폭의 60%이며, 대표 함선 수는 줌에 따라 달라진다. | [확대·축소 및 표시 척수 영상](evidence/red-cliffs-3d-map-port/hex-marker-roster/2d-hex-zoom-hull-count.mp4) · 아스트라 검토 |
 | [x] | 자연스러운 직선 이동과 칸 중심 목적지 | 이동 중 함대 표시는 연속 보간된다. 2D 헥사 모드에서 클릭한 칸 중심을 처음부터 목표로 지정하고 헥사 경유점 없이 이동한다. 다중 선택의 대형 간격을 유지한다. | [칸 중심 이동 화면](evidence/red-cliffs-3d-map-port/hex-center-move/2d-hex-center-move.png) |
 | [x] | 통행 불가 영역을 2D 배경과 일치 | 소행성·가스 밀집 구역의 실제 차단 부분을 붉게 채웠다. 장애물 경계가 헥사를 가로지르는 곳은 막힌 부분만 채운다. | [밀집 금지 구역](evidence/red-cliffs-3d-map-port/density-navigation/01-dense-regions.png) |

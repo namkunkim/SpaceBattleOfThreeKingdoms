@@ -6,9 +6,27 @@ const SectorMap := preload("res://view/sector/sector_map.gd")
 const RANGE_SCALE := 0.36
 const ARRIVAL_RADIUS := 0.08
 
+class SectorSkills extends SkillCore:
+	func extends_detection(fleet: FleetState) -> bool:
+		return flag(fleet, "reveal_radius") or mul(fleet, "sensor_mul_bp") > BattleRules.BP
+
+	func reveals(side: int, target: FleetState, orders := false) -> bool:
+		if not sim.get("sector_hex_ranges"):
+			return super.reveals(side, target, orders)
+		for observer: FleetState in sim.st.fleets:
+			if observer.side != side or observer.dead or observer.out != "":
+				continue
+			if CombatHex.distance(observer.pos, target.pos) > CombatHex.SCOUT_CELLS:
+				continue
+			for effect in _fx_of(observer):
+				if _val(observer, effect.e, "reveal_radius", "") and (not orders or bool(effect.e.get("reveal_orders", false))):
+					return true
+		return false
+
 class SectorDetection extends Detection:
 	func _view_cells(fleet: FleetState) -> int:
-		return CombatHex.SCOUT_CELLS if scout(fleet) else CombatHex.DETECTION_CELLS
+		var skills := sim.skills as SectorSkills
+		return CombatHex.SCOUT_CELLS if scout(fleet) or (skills != null and skills.extends_detection(fleet)) else CombatHex.DETECTION_CELLS
 
 	func view_range(fleet: FleetState) -> float:
 		if sim.get("sector_hex_ranges"):
@@ -36,6 +54,8 @@ func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary 
 	super(seed_id, hz, _with_sector_ranges(profile))
 	if detect != null:
 		detect = SectorDetection.new(self, detect.D, detect.terr)
+	if skills != null:
+		skills = SectorSkills.new(self, skills.K)
 
 func set_sector_hex_ranges(enabled: bool) -> void:
 	if sector_hex_ranges == enabled:
