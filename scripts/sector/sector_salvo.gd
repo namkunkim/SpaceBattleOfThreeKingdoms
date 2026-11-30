@@ -2,11 +2,34 @@ extends SalvoCombat
 
 const SectorFormation := preload("res://view/sector/sector_formation.gd")
 const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
+const HEX_WEAPON_BALANCE := {
+	"intercept": {"base_damage": 100},
+	"line_fire": {"base_damage": 150, "shot": {"energy": 20, "heat": 30}},
+	"artillery": {"base_accuracy_bp": 9000},
+	"fighter": {"base_damage": 180},
+}
 
 var _ordered_fighters: Dictionary[int, int] = {}
+var _base_weapons: Dictionary
+var _collecting_hex_volley := false
+var _hex_volley: Array[Dictionary] = []
 
 func _init(host: BattleSim, combat: Dictionary) -> void:
 	super(host, combat)
+	_base_weapons = combat.weapons
+
+func set_hex_weapon_balance(enabled: bool) -> void:
+	C.weapons = _base_weapons
+	if not enabled:
+		return
+	C.weapons = _base_weapons.duplicate(true)
+	for category: String in HEX_WEAPON_BALANCE:
+		var changes: Dictionary = HEX_WEAPON_BALANCE[category]
+		for key: String in changes:
+			if key == "shot":
+				C.weapons[category].shot.merge(changes[key], true)
+			else:
+				C.weapons[category][key] = changes[key]
 
 func init_fleet(fleet: FleetState, definition: Dictionary) -> void:
 	var mapped := definition.duplicate()
@@ -44,8 +67,36 @@ func step() -> void:
 	for fleet in sim.st.fleets:
 		if fleet.side == 0:
 			fleet.counter_pending = false
+	_collecting_hex_volley = bool(sim.get("sector_hex_ranges"))
 	super.step()
+	_collecting_hex_volley = false
+	if not _hex_volley.is_empty():
+		_resolve_volley(_hex_volley)
+		_hex_volley.clear()
 	_ordered_fighters.clear()
+
+func _resolve(shot: Dictionary) -> void:
+	if _collecting_hex_volley:
+		_hex_volley.append(shot)
+	else:
+		super._resolve(shot)
+
+func _resolve_volley(shots: Array[Dictionary]) -> void:
+	if sim.get("sector_hex_ranges"):
+		var sorties := {}
+		for shot in shots:
+			if shot.cat == "fighter":
+				sorties[Vector2i(shot.src.id, shot.tgt.id)] = float(shot.n)
+		for shot in shots:
+			if shot.cat != "fighter":
+				continue
+			var opposing := float(sorties.get(Vector2i(shot.tgt.id, shot.src.id), 0.0))
+			if opposing > 0.0:
+				var survivors := maxf(0.0, float(shot.n) - opposing)
+				shot.dmg *= survivors / float(shot.n)
+				shot.hit = shot.hit and survivors > 0.0
+	for shot in shots:
+		super._resolve(shot)
 
 func platforms(fleet: FleetState, category: String) -> Array:
 	var available := super.platforms(fleet, category)

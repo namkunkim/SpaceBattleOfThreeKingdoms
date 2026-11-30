@@ -5,10 +5,7 @@ const CELL_DISTANCE := 24.0
 const GRID_SCALE := CELL_DISTANCE / Grid.WIDTH
 const DETECTION_CELLS := 2
 const SCOUT_CELLS := 3
-const SHORT_CELLS := 1
-const LONG_CELLS := 2
-const WEAPON_CELLS := {"line_fire": SHORT_CELLS, "intercept": SHORT_CELLS, "torpedo": SHORT_CELLS,
-	"artillery": LONG_CELLS, "fighter": LONG_CELLS}
+const WEAPON_CELLS := {"line_fire": 1, "intercept": 1, "torpedo": 1, "artillery": 1, "fighter": 1}
 
 static func distance(a: Vector2, b: Vector2) -> int:
 	return Grid.cell_distance(cell(a), cell(b))

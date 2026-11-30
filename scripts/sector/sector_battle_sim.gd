@@ -5,6 +5,7 @@ const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
 const SectorMap := preload("res://view/sector/sector_map.gd")
 const RANGE_SCALE := 0.36
 const ARRIVAL_RADIUS := 0.08
+const HEX_AI_STANDOFF := CombatHex.CELL_DISTANCE * 0.75
 
 class SectorSkills extends SkillCore:
 	func extends_detection(fleet: FleetState) -> bool:
@@ -49,6 +50,8 @@ var sector_fighter_target := -1
 var sector_hex_ranges := false
 var _sector_formation_args := {}
 var _ordered_headings: Dictionary[int, float] = {}
+var _sector_hold_defaults: Dictionary
+var _sector_ai_defaults: Dictionary
 
 func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary = {}) -> void:
 	super(seed_id, hz, _with_sector_ranges(profile))
@@ -56,15 +59,40 @@ func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary 
 		detect = SectorDetection.new(self, detect.D, detect.terr)
 	if skills != null:
 		skills = SectorSkills.new(self, skills.K)
+	_sector_hold_defaults = rs.rt("range_band_hold", {}).duplicate()
+	if cai != null:
+		_sector_ai_defaults = cai.A
 
 func set_sector_hex_ranges(enabled: bool) -> void:
 	if sector_hex_ranges == enabled:
 		return
 	sector_hex_ranges = enabled
+	_update_hex_engagement_distances(enabled)
 	if salvo != null:
+		(salvo as SectorSalvo).set_hex_weapon_balance(enabled)
 		for fleet: FleetState in st.fleets:
 			if not fleet.dead:
 				salvo.refresh_range(fleet)
+
+func _update_hex_engagement_distances(enabled: bool) -> void:
+	var hold: Dictionary = rs.rt("range_band_hold", {})
+	if not hold.is_empty():
+		hold.merge(_sector_hold_defaults, true)
+		if enabled:
+			for key in ["barrage_distance", "engagement_distance", "assault_distance"]:
+				hold[key] = HEX_AI_STANDOFF
+		_hold_d2 = -1.0
+	if cai == null:
+		return
+	cai.A = _sector_ai_defaults
+	if enabled:
+		cai.A = _sector_ai_defaults.duplicate(true)
+		cai.A.slack = minf(float(cai.A.slack), 2.0)
+		for faction: Dictionary in cai.A.factions.values():
+			faction.standoff = minf(float(faction.standoff), HEX_AI_STANDOFF)
+		for posture: Dictionary in cai.A.postures.values():
+			if posture.has("min_dist"):
+				posture.min_dist = minf(float(posture.min_dist), HEX_AI_STANDOFF)
 
 static func _with_sector_ranges(profile: Dictionary) -> Dictionary:
 	if profile.get("combat", {}).is_empty():

@@ -140,6 +140,7 @@ func _run() -> void:
 
 	var approach: BattleSim = battle._prepare_game({}).sim
 	_check_close_approach(approach)
+	_check_hex_weapon_roles(approach)
 	lifetime.release(approach)
 
 	var deck = battle.presentation.hud
@@ -563,7 +564,7 @@ func _check_sector_hex(battle: Node) -> void:
 	var cell_center := grid.center(cell) * grid_scale
 	_check(is_equal_approx(grid.WIDTH * grid_scale, CombatHex.CELL_DISTANCE)
 		and CombatHex.cell(fleet_position) == cell, "2D visible hexes use the same spacing and coordinates as combat range cells")
-	_check(full_result.size() == 8 and full_result.all(func(entry): return entry), "2D applies fixed short and long weapon limits and three detection cases")
+	_check(full_result.size() == 8 and full_result.all(func(entry): return entry), "2D limits all weapons to one hex and preserves three detection cases")
 	var tested_zooms: Array[float] = []
 	var markers_fit := true
 	var fleet_stays_in_cell := true
@@ -684,7 +685,7 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 	sim.detect.contacts[0].erase(target.id)
 	var origin := Rules.Grid.center(Vector2i(8, 8)) * (Rules.CELL_DISTANCE / Rules.Grid.WIDTH)
 	var ally_fleets := sim.st.fleets.filter(func(fleet): return fleet.side == 0)
-	var expected := {"line_fire": 1, "intercept": 1, "torpedo": 1, "artillery": 2, "fighter": 2}
+	var expected := {"line_fire": 1, "intercept": 1, "torpedo": 1, "artillery": 1, "fighter": 1}
 	for category in expected:
 		var sources := ally_fleets.filter(func(fleet): return not sim.salvo.platforms(fleet, category).is_empty())
 		var source: FleetState = ally_fleets.front() if sources.is_empty() else sources.front()
@@ -731,6 +732,32 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 	if not stored.is_empty():
 		sim.detect.contacts[0][target.id] = stored
 	return results
+
+func _check_hex_weapon_roles(sim: BattleSim) -> void:
+	var baseline: Dictionary = sim.salvo.C.weapons.duplicate(true)
+	var original_hold: float = sim.rs.rt("range_band_hold.engagement_distance")
+	sim.set_sector_hex_ranges(true)
+	var weapons: Dictionary = sim.salvo.C.weapons
+	_check(weapons.intercept.base_damage == 100 and weapons.intercept.shot.energy < weapons.line_fire.shot.energy
+		and weapons.line_fire.base_damage > weapons.intercept.base_damage and weapons.artillery.base_accuracy_bp == 9000
+		and weapons.fighter.base_damage > weapons.line_fire.base_damage, "hex weapon stats support rail sustained fire, heavy laser, precision missiles and fighter damage")
+	_check(float(sim.rs.rt("range_band_hold.engagement_distance")) < 24.0 and float(sim.cai.A.factions.cao_cao.standoff) < 24.0,
+		"hex AI closes far enough for the one-cell weapon range")
+	var source := sim.st.flag(0)
+	var target := sim.st.flag(1)
+	var outgoing := {"src": source, "tgt": target, "cat": "fighter", "n": 4.0, "dmg": 180.0, "hit": true,
+		"acc": 7000, "band": "engagement", "wband": "engagement", "sector": "front", "eid": sim.st.new_event_id()}
+	var incoming := {"src": target, "tgt": source, "cat": "fighter", "n": 2.0, "dmg": 180.0, "hit": true,
+		"acc": 7000, "band": "engagement", "wband": "engagement", "sector": "front", "eid": sim.st.new_event_id()}
+	var source_hull := source.hull
+	var target_hull := target.hull
+	var volleys: Array[Dictionary] = [outgoing, incoming]
+	sim.salvo._resolve_volley(volleys)
+	_check(not incoming.hit and incoming.dmg == 0.0 and source.hull == source_hull
+		and outgoing.hit and outgoing.dmg == 90.0 and target.hull < target_hull, "mutual fighter sorties suppress the enemy strike and apply surviving fighter damage")
+	sim.set_sector_hex_ranges(false)
+	_check(sim.salvo.C.weapons == baseline and is_equal_approx(float(sim.rs.rt("range_band_hold.engagement_distance")), original_hold),
+		"switching out of hex combat restores the 3D weapon and AI distance rules")
 
 func _check_close_approach(sim: BattleSim) -> void:
 	var source := sim.st.flag(0)
