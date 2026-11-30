@@ -55,7 +55,12 @@ func do_skill(slot: int) -> void:
 func formation_to(ids: Array, fid: String) -> void:
 	if host.G.state != "play" or ids.is_empty():
 		return
-	host.issue(make("formation", ids, -1, Vector2.ZERO, {"id": fid}))
+	var args := {"id": fid}
+	if host.has_method("sector_group_formation_args"):
+		args.merge(host.sector_group_formation_args(ids, fid))
+	host.issue(make("formation", ids, -1, Vector2.ZERO, args))
+	if host.has_method("sector_group_formation_changed"):
+		host.sector_group_formation_changed(ids, fid)
 	host.refresh_panel()
 
 # 현재 선택에 진형 변경(진형 탭)
@@ -83,6 +88,9 @@ func supply_hold(sup_id: int, on: bool) -> void:
 func order_move(w: Vector2, strafe := false, facing_deg = null) -> void:
 	var s: Array = host.my_sel()
 	if s.is_empty():
+		return
+	if host.has_method("issue_sector_move") and not host.placing:
+		host.issue_sector_move(w, s, strafe, facing_deg)
 		return
 	var requested := w
 	w = move_destination(w, s)

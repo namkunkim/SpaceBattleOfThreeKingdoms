@@ -1,5 +1,7 @@
 extends Control
 
+const SectorFormation := preload("res://view/sector/sector_formation.gd")
+
 # 문서 기준과 실제 렌더러의 좌표를 쓰는 게임 내 배치도. 진형 명령은 보내지 않는다.
 const FORM_NAMES := ["어린진", "학익진", "방원진", "안행진", "봉시진", "장사진", "팔진"]
 const PURPOSE := ["중앙 돌파", "양익 포위", "종심 방어", "사격 전개", "축차 투입", "종렬 항진", "가변 대응"]
@@ -67,8 +69,16 @@ func _init(d: Control, shu_squadrons: Variant = null) -> void:
 	formation_picker = OptionButton.new()
 	formation_picker.name = "FormationChoice"
 	formation_picker.custom_minimum_size = Vector2(210, 48)
-	for i in FORM_NAMES.size():
-		formation_picker.add_item(FORM_NAMES[i] + " · " + PURPOSE[i])
+	var sector: bool = not _reference_mode and deck.battle.has_method("uses_sector_map") and deck.battle.uses_sector_map()
+	var ids: Array = SectorFormation.POLICY.ids if sector else []
+	if ids.is_empty():
+		for i in FORM_NAMES.size():
+			ids.append("FRM-%02d" % (i + 1))
+	for id: String in ids:
+		var index := int(id.get_slice("-", 1)) - 1
+		var purpose: String = SectorFormation.PURPOSE.get(id, PURPOSE[index]) if sector else PURPOSE[index]
+		formation_picker.add_item(FORM_NAMES[index] + " · " + purpose)
+		formation_picker.set_item_metadata(formation_picker.item_count - 1, index)
 	formation_picker.item_selected.connect(func(_i): _sync())
 	choices.add_child(formation_picker)
 	fleet_picker = OptionButton.new()
@@ -181,7 +191,11 @@ func on_show() -> void:
 		fleet_picker.set_item_metadata(index, sq.id)
 		if chosen == 0 and deck.battle.selected.any(func(f): return f.id == sq.id):
 			chosen = index
-			formation_picker.select(maxi(0, BattleRules.FORM_SHAPE.find(int(sq.formation))))
+			var formation_index := BattleRules.FORM_SHAPE.find(int(sq.formation))
+			for i in formation_picker.item_count:
+				if formation_picker.get_item_metadata(i) == formation_index:
+					formation_picker.select(i)
+					break
 	fleet_picker.select(chosen)
 	_layout()
 	_sync()
@@ -216,7 +230,7 @@ func _sync() -> void:
 		textures[i] = load(path)
 		ship_icons[i].texture = textures[i]
 	chart_ids = deck.renderer._real_ship_ids(counts)
-	var shape: int = BattleRules.FORM_SHAPE[formation_picker.selected]
+	var shape: int = BattleRules.FORM_SHAPE[int(formation_picker.get_selected_metadata())]
 	chart_points = deck.renderer._role_points(deck.renderer.formation_points(shape, chart_ids.size()), chart_ids)
 	_refresh_selection()
 
@@ -225,7 +239,8 @@ func _select_type(index: int) -> void:
 	_refresh_selection()
 
 func _refresh_selection() -> void:
-	summary.text = "%s · %s · %d척 · %s" % [FORM_NAMES[formation_picker.selected], PURPOSE[formation_picker.selected], chart_ids.size(), fleet_picker.get_item_text(fleet_picker.selected)]
+	var formation_caption := formation_picker.get_item_text(formation_picker.selected)
+	summary.text = "%s · %d척 · %s" % [formation_caption, chart_ids.size(), fleet_picker.get_item_text(fleet_picker.selected)]
 	if selected_type >= 0:
 		var selected_id := "SHP-%02d" % (selected_type + 1)
 		var count := chart_ids.count(selected_id)

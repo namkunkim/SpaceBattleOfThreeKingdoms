@@ -294,6 +294,10 @@ func title_label() -> String:
 	return "천하로" if battle.has_method("routed") and battle.routed() else "타이틀로"
 
 func to_title(return_notice: Label = null) -> void:
+	if battle.has_method("return_to_entry"):
+		if battle.return_to_entry() != OK and return_notice != null:
+			return_notice.show()
+		return
 	if battle.has_method("routed") and battle.routed():
 		var error: Error = battle.back_to_world()
 		if error != OK and return_notice != null:
@@ -817,8 +821,14 @@ func _info_detail(c: Control, x: float, y: float, d: Dictionary, f) -> void:
 		return
 	var cur_speed := _cur_speed(f)
 	var rg := PackedStringArray()
+	var hex_ranges: bool = src.battle.has_method("sector_hex_active") and src.battle.sector_hex_active()
 	for cat in f.ranges:
-		rg.append("%s %d" % [src.AMMO_LABEL.get(cat, cat), int(f.ranges[cat])])
+		var label: String = src.AMMO_LABEL.get(cat, cat)
+		if hex_ranges:
+			var rules := preload("res://scripts/sector/sector_combat_hex.gd")
+			rg.append("%s %d칸" % [label, roundi(float(f.ranges[cat]) / rules.CELL_DISTANCE)])
+		else:
+			rg.append("%s %d" % [label, int(f.ranges[cat])])
 	var range_txt := " · ".join(rg) if not rg.is_empty() else str(int(d.range))
 	var people := "지휘관 %s" % d.commander
 	people += "  ·  부지휘관 %s" % (d.vice if d.vice != "" else "—")
@@ -1003,6 +1013,8 @@ func _set_tab(i: int) -> void:
 		return
 	var rules := src.rules()
 	for id in TABS[i][1]:
+		if id == "counter_launch" and battle.has_method("uses_sector_map") and battle.uses_sector_map():
+			continue
 		if not src.has_command(id):
 			continue
 		var spec: Dictionary = CMD_INFO[id].duplicate()

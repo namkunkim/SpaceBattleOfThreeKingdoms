@@ -49,6 +49,9 @@ func hit_fleet(sp: Vector2):
 func click_at(sp: Vector2, btn: int, shift: bool) -> void:
 	var f = hit_fleet(sp)
 	var sel: Array = host.selected
+	if btn == MOUSE_BUTTON_LEFT and host.has_method("sector_select_at"):
+		host.sector_select_at(sp, shift or host.multi)
+		return
 	if btn == MOUSE_BUTTON_LEFT and f and f.side == 0:
 		if shift or host.multi:
 			SelectionSet.toggle(sel, f)
@@ -82,6 +85,9 @@ func click_at(sp: Vector2, btn: int, shift: bool) -> void:
 
 # 드래그 박스(마우스 왼쪽 끌기, 터치는 다중 모드의 빈 곳 끌기). 아군만, 추가 모드면 기존 선택에 더한다.
 func box_select(a: Vector2, b: Vector2, additive: bool) -> void:
+	if host.has_method("sector_select_box"):
+		host.sector_select_box(Rect2(a, Vector2.ZERO).expand(b), additive or host.multi)
+		return
 	var got := SelectionSet.in_rect(host.alive(0), Rect2(a, Vector2.ZERO).expand(b), host.w2s)
 	if got.is_empty():
 		return
@@ -113,13 +119,17 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		drag.c = event.position
-		if not drag.moved and (drag.c as Vector2).distance_to(drag.s) > 6.0:
+		var threshold := 8.0 if host.has_method("sector_select_at") else 6.0
+		if not drag.moved and (drag.c as Vector2).distance_to(drag.s) >= threshold:
 			drag.moved = true
 			drag.mode = "box" if drag.btn == MOUSE_BUTTON_LEFT else "pan"
 		if drag.mode == "pan":
 			var d: Vector2 = event.position - (drag.last as Vector2)
-			host.cam_pos -= d / host.cam_z
-			host._clamp_cam()
+			if host.has_method("uses_sector_map") and host.uses_sector_map():
+				host.rig.pan(drag.last, event.position)
+			else:
+				host.cam_pos -= d / host.cam_z
+				host._clamp_cam()
 		drag.last = event.position
 	elif event is InputEventMouseButton and not event.pressed and event.button_index == drag.btn:
 		if not drag.moved and drag.btn == MOUSE_BUTTON_LEFT:
@@ -138,6 +148,10 @@ func _key(e: InputEventKey) -> void:
 	if host.G.state != "play":
 		return
 	if e.keycode == KEY_F8:
+		if host.has_method("toggle_sector_hex"):
+			host.toggle_sector_hex()
+			get_viewport().set_input_as_handled()
+			return
 		if host.sim.hex_combat:
 			host.toast("6각형 교전 규칙 적용 중")
 			get_viewport().set_input_as_handled()
@@ -160,13 +174,16 @@ func _key(e: InputEventKey) -> void:
 	if e.keycode >= KEY_1 and e.keycode <= KEY_9:
 		var n: int = e.keycode - KEY_0
 		if e.ctrl_pressed or e.meta_pressed:
-			assign_group(n)
+			host.assign_group(n)
 		else:
 			select_group(n)
 		return
 	if e.keycode == KEY_ESCAPE:
 		host.selected.clear()
 		host.inspect = null
+		if host.has_method("sector_select_at"):
+			host.sector_controls.close_fleet_choices()
+			host.sector_controls.close_context()
 		host.refresh_panel()
 		return
 	if e.ctrl_pressed or e.meta_pressed:
@@ -174,7 +191,7 @@ func _key(e: InputEventKey) -> void:
 	var key := OS.get_keycode_string(e.keycode)
 	for c in host.CMDS:
 		if c.key == key:
-			cmds.do_cmd(c.id)
+			host.do_cmd(c.id)
 			return
 
 # ---- 그룹 ----
@@ -184,7 +201,7 @@ func group_down(n: int) -> void:
 func group_up(n: int) -> void:
 	var held := Time.get_ticks_msec() - int(_group_press.get(n, 0))
 	if held >= 600:
-		assign_group(n)
+		host.assign_group(n)
 	else:
 		select_group(n)
 

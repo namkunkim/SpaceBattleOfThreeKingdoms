@@ -15,13 +15,15 @@ var _first_fleet: Object = null
 func setup(b: Node) -> void:
 	battle = b
 	src = BattleSource.new(b)
-	var r := FleetRenderer.new()
+	var sector: bool = battle.has_method("uses_sector_map") and battle.uses_sector_map()
+	var r: FleetRenderer = preload("res://view/sector/sector_fleet_renderer.gd").new() if sector else FleetRenderer.new()
 	r.name = "FleetRenderer"
 	battle.add_child(r)
-	r.setup(src)
+	r.setup(src, not sector)
 	# 렌더러가 준비된 뒤에만 POC 함대를 숨긴다. 실패하면 POC 화면이 그대로 남는다.
 	renderer = r
-	_tune_environment()
+	if not sector:
+		_tune_environment()
 	touch = TouchController.new()
 	touch.name = "TouchController"
 	add_child(touch)

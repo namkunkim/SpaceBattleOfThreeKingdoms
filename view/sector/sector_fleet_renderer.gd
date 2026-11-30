@@ -1,0 +1,156 @@
+extends FleetRenderer
+
+const MODEL_LOD := 2
+const POC_LENGTHS := [0.75, 0.90, 1.05, 0.80, 0.40, 0.48, 1.30, 0.18]
+const POC_FORMATION_SCALE := 1.6
+const HORIZONTAL_SLOT_SCALE := 0.8
+const SectorMap := preload("res://view/sector/sector_map.gd")
+const SECTOR_MODELS := "res://assets/models/sector_hulls/"
+
+var _sector_models := {}
+
+func _can_aim_hulls(sq: Dictionary) -> bool:
+	return not src.battle.sim.has_ordered_heading(int(sq.id))
+
+func _hull_lod(_fleet: FleetVis, _near: bool) -> int:
+	return MODEL_LOD
+
+func _size_slot(s: Slot) -> void:
+	var length: float = POC_LENGTHS[s.hull] * POC_FORMATION_SCALE * _map_scale()
+	s.half_len = length * 0.5
+	s.scl = Vector3.ONE * (length / MODEL_LEN)
+
+func formation_points(kind: int, n: int) -> Array:
+	var points := super.formation_points(kind, n)
+	var scale := _map_scale()
+	for i in points.size():
+		var p: Vector3 = points[i]
+		# Express the compact POC fleet spacing in the renderer's legacy slot coordinates.
+		p *= Vector3(0.40 * HORIZONTAL_SLOT_SCALE / CameraRig.S, 8.0, 0.48 * HORIZONTAL_SLOT_SCALE / CameraRig.S) * scale
+		points[i] = p
+	return points
+
+func _map_scale() -> float:
+	return SectorMap.model_scale(src.battle.field())
+
+func _hull_mesh(fleet: FleetVis, hull: int, lod: int) -> Mesh:
+	if lod == MODEL_LOD:
+		var model := _sector_hull(fleet.faction, hull)
+		if model:
+			return model
+	return super._hull_mesh(fleet, hull, mini(lod, 1))
+
+func _hull_material(fleet: FleetVis, hull: int, lod: int, material: Material) -> Material:
+	return null if lod == MODEL_LOD and _sector_hull(fleet.faction, hull) else material
+
+func _sector_hull(faction: String, hull: int) -> Mesh:
+	if not HULL_FACTIONS.has(faction):
+		return null
+	var role: String = HULL_ROLES[hull]
+	match role:
+		"fast-craft": role = "fast"
+		"electronic-warfare": role = "ew"
+	var key := "%s-%s" % [faction, role]
+	if _sector_models.has(key):
+		return _sector_models[key]
+	var asset := load(SECTOR_MODELS + key + ".glb") as PackedScene
+	if asset == null:
+		_sector_models[key] = null
+		return null
+	var model := asset.instantiate() as Node3D
+	var branches: Array[Node3D] = [model]
+	var poses := {model: model.transform}
+	var parts: Array[MeshInstance3D] = []
+	var bounds := AABB()
+	while not branches.is_empty():
+		var node: Node3D = branches.pop_back()
+		var pose: Transform3D = poses[node]
+		if node is MeshInstance3D and node.mesh:
+			var part: MeshInstance3D = node
+			bounds = bounds.merge(pose * part.get_aabb()) if not parts.is_empty() else pose * part.get_aabb()
+			parts.append(part)
+		for child in node.get_children():
+			if child is Node3D:
+				poses[child] = pose * child.transform
+				branches.append(child)
+	var length := maxf(bounds.size.x, bounds.size.z)
+	if parts.is_empty() or length <= 0.0:
+		model.free()
+		_sector_models[key] = null
+		return null
+	var yaw := PI * 0.5 if bounds.size.z > bounds.size.x else 0.0
+	if faction != "wei":
+		yaw += PI
+	var basis := Basis(Vector3.UP, yaw).scaled(Vector3.ONE * MODEL_LEN / length)
+	var normalize := Transform3D(basis, -(basis * bounds.get_center()))
+	var batches := {}
+	for part in parts:
+		for index in part.mesh.get_surface_count():
+			if part.mesh.surface_get_primitive_type(index) != Mesh.PRIMITIVE_TRIANGLES:
+				continue
+			var material := part.get_active_material(index)
+			if not batches.has(material):
+				var batch := SurfaceTool.new()
+				batch.begin(Mesh.PRIMITIVE_TRIANGLES)
+				batch.set_material(material)
+				batches[material] = batch
+			var batch: SurfaceTool = batches[material]
+			batch.append_from(part.mesh, index, normalize * poses[part])
+	var merged := ArrayMesh.new()
+	for batch: SurfaceTool in batches.values():
+		batch.commit(merged)
+	model.free()
+	_sector_models[key] = merged if merged.get_surface_count() > 0 else null
+	return _sector_models[key]
+
+func update(dt: float) -> void:
+	super.update(dt)
+	if src.battle.rig.detail_blend <= 0.001:
+		for fleet: FleetVis in vis.values():
+			fleet.node.hide()
+
+func marker_hulls(id: int, count: int) -> Array[int]:
+	var fleet: FleetVis = vis.get(id)
+	var distinct: Array[int] = []
+	var repeated: Array[int] = []
+	if fleet == null:
+		return distinct
+	for slot: Slot in fleet.slots:
+		if not slot.alive:
+			continue
+		if slot.hull in distinct:
+			repeated.append(slot.hull)
+		else:
+			distinct.append(slot.hull)
+	distinct.append_array(repeated)
+	distinct.resize(mini(count, distinct.size()))
+	return distinct
+
+func fleet_screen_area(id: int, camera: Camera3D, center: Vector2) -> Rect2:
+	var fleet: FleetVis = vis.get(id)
+	var area := Rect2(center, Vector2.ZERO)
+	if fleet == null:
+		return area.grow(10)
+	for slot: Slot in fleet.slots:
+		if slot.alive and not camera.is_position_behind(slot.pos):
+			area = area.expand(camera.unproject_position(slot.pos))
+	return area.grow(9.0)
+
+func shot_slots(id: int, category: String) -> Array:
+	var fleet: FleetVis = vis.get(id)
+	if fleet == null:
+		return []
+	var active := fleet.slots.filter(func(slot): return slot.alive)
+	var roles := {"line_fire": LINE, "artillery": FIRE, "siege": SIEGE}
+	if not roles.has(category):
+		return active
+	var matching := active.filter(func(slot): return slot.cls == roles[category])
+	return matching if not matching.is_empty() else active
+
+func _volley(_source: FleetVis, _target: FleetVis, _boost := 1.0) -> void:
+	# Sector fire is driven only by the authoritative salvo events.
+	pass
+
+func _spawn_weapon_fx(_shot: Dictionary) -> void:
+	# The sector scene draws these salvos from the same authoritative events.
+	pass

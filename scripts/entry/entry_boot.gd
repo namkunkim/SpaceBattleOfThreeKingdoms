@@ -41,6 +41,7 @@ func _boot() -> void:
 	screen.v2_requested.connect(_open_v2)
 	screen.sortie_requested.connect(_sortie)
 	screen.open_jump_requested.connect(_open_jump)
+	screen.red_cliffs_3d_requested.connect(_open_red_cliffs_3d)
 	screen.continuation_requested.connect(_continue)
 	add_child(screen)
 	if returning: screen.restore_prepared_entry()
@@ -88,3 +89,8 @@ func _open_jump() -> void:
 		return
 	if get_tree().change_scene_to_file(OPEN_JUMP_SCENE) != OK:
 		screen.campaign_rejected("열린 도약로 전장에 들어가지 못했습니다. 다시 시도해 주세요.")
+
+
+func _open_red_cliffs_3d() -> void:
+	if get_tree().change_scene_to_file("res://scenes/RedCliffsSectorBattle.tscn") != OK:
+		screen.campaign_rejected("적벽대전 3D 전장에 들어가지 못했습니다.")

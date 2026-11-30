@@ -1,6 +1,8 @@
 class_name FormationTab
 extends RefCounted
 
+const SectorFormation := preload("res://view/sector/sector_formation.gd")
+
 # 진형 탭(docs/ui/FORMATION-TAB-SPEC.md). 코어 진형 7종(Q10) 카드를 만든다.
 # 규칙·시간·선택 불가 판정은 코어가 하고(투영 `form_info`), 여기서는 읽어 보여 줄 뿐이다.
 # options()는 투영 전대 사전(또는 같은 키를 가진 사전)과 combat 규칙 사전만 받는 순수 함수라 헤드리스로 시험한다.
@@ -159,6 +161,9 @@ class FormButton extends Button:
 	# 본편 FormationSpec 실루엣(색에만 의존하지 않는 도형)
 	func _shape(kind: String, r: Rect2, c: Color) -> void:
 		var cx := r.get_center()
+		if kind.begins_with("sector:"):
+			SectorFormation.draw_symbol(self, kind.trim_prefix("sector:"), cx, c, 1.35)
+			return
 		match kind:
 			"wedge":
 				draw_colored_polygon(PackedVector2Array([Vector2(r.position.x, r.end.y), Vector2(cx.x - 2, r.position.y), Vector2(cx.x - 2, r.end.y)]), c)

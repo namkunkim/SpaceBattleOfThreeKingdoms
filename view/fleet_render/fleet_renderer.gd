@@ -97,6 +97,7 @@ class FleetVis:
 	var id := 0
 	var side := 0
 	var skin := 0
+	var faction := ""
 	var node: Node3D
 	var mmis: Array = []
 	var glow: MultiMeshInstance3D
@@ -152,7 +153,7 @@ var _p05_operation_id := ""
 var _p05_certified_presentation := false
 var _p05_multi_formation := false
 
-func setup(source: BattleSource) -> void:
+func setup(source: BattleSource, default_backdrop := true) -> void:
 	src = source
 	rng.seed = 20261003
 	_load_assets()
@@ -162,8 +163,9 @@ func setup(source: BattleSource) -> void:
 	add_child(beams)
 	fx_add = FxPool.new(2600, true)
 	add_child(fx_add)
-	_build_dust()
-	_build_far_backdrop()
+	if default_backdrop:
+		_build_dust()
+		_build_far_backdrop()
 
 # An operation adapter must explicitly bind its verified operation roster IDs before first update.
 # Legacy squadron IDs alone carry no operation identity.
@@ -705,6 +707,9 @@ func _assign_class(pts: Array, flag: bool, seed_v: int) -> Array:
 # 함선은 모두 같은 시간 상수로 자기 슬롯을 따라간다(동시 출발·평행 진로). 흔들림·난수 편차·회피 변위는 없다.
 # 함선 방향은 전대 방향을 공유하고, 조준 중인 적 함대가 있으면 모두 같은 방향(함대 중심 → 적 중심)을 본다(진형 배치는 그대로).
 # 이동 중에도 슬롯 간격은 정지 때와 같다(이동 늘림 없음, PoC 사용자 결정). 코어 상태·전투 난수에 닿지 않는다.
+func _can_aim_hulls(_sq: Dictionary) -> bool:
+	return true
+
 func _follow(v: FleetVis, sq: Dictionary, dt: float) -> void:
 	if dt <= 0.0:
 		return
@@ -806,16 +811,31 @@ func _form_progress(v: FleetVis, sq: Dictionary) -> void:
 			s.home = s.from.lerp(s.goal, k)
 
 # ------------------------------------------------------------ fleets
+func _hull_lod(_fleet: FleetVis, near: bool) -> int:
+	return 0 if near else 1
+
+func _hull_mesh(_fleet: FleetVis, hull: int, lod: int) -> Mesh:
+	return meshes[lod][hull]
+
+func _hull_material(_fleet: FleetVis, _hull: int, _lod: int, material: Material) -> Material:
+	return material
+
 func _make_vis(sq: Dictionary) -> FleetVis:
 	var v := FleetVis.new()
 	v.id = sq.id
 	v.side = sq.side
 	v.skin = 2 if (sq.side == 0 and sq.faction == "wu") else sq.side
+	v.faction = ScenarioRoster.FACTION_KEY.get(sq.faction, sq.faction)
 	v.node = Node3D.new()
 	v.node.name = "FleetVis-%d" % sq.id
 	add_child(v.node)
 	_build_slots(v, sq)
 	return v
+
+func _size_slot(s: Slot) -> void:
+	var length: float = CLASS_LEN[s.cls] * (1.8 if s.flag else 1.0)
+	s.half_len = length * HULL_STRETCH.x * 0.5
+	s.scl = HULL_STRETCH * (length / MODEL_LEN)
 
 func _build_slots(v: FleetVis, sq: Dictionary) -> void:
 	for m in v.mmis:
@@ -861,9 +881,7 @@ func _build_slots(v: FleetVis, sq: Dictionary) -> void:
 		# 함대 로컬 공간: 전방 = -Z, 측면 = +X (POC _build_fleet_3d와 같은 축)
 		s.home = Vector3(p.z * S, p.y, -p.x * S)
 		s.tau = TAU_MIN
-		var L: float = CLASS_LEN[s.cls] * HULL_STRETCH.x * (1.8 if s.flag else 1.0)
-		s.half_len = L * 0.5
-		s.scl = HULL_STRETCH * ((CLASS_LEN[s.cls] / MODEL_LEN) * (1.8 if s.flag else 1.0))
+		_size_slot(s)
 		s.gsz = s.half_len * (0.6 if s.cls != ESCORT else 0.5)
 		s.idx = per_class[s.hull].size()
 		per_class[s.hull].append(s)
@@ -888,7 +906,7 @@ func _build_slots(v: FleetVis, sq: Dictionary) -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.use_custom_data = true
-		mm.mesh = meshes[1][c]
+		mm.mesh = _hull_mesh(v, c, 1)
 		mm.instance_count = list.size()
 		var tint: Color = [C_ALLY_TINT, C_FOE_TINT, C_WU_TINT][v.skin]
 		for s in list:
@@ -1037,7 +1055,7 @@ func update(dt: float) -> void:
 		var aim_id: int = sq.firing_at if sq.firing_at >= 0 else sq.target_id
 		var foe: Dictionary = by_id.get(aim_id, {}) if v.p05_terminal.is_empty() else {}
 		var was_aim := v.aim
-		v.aim = not sq.dead and not foe.is_empty() and not foe.dead
+		v.aim = not sq.dead and not foe.is_empty() and not foe.dead and _can_aim_hulls(sq)
 		if was_aim != v.aim:
 			v.rest = 0   # 조준이 바뀌면 정지 전대도 함선 방향을 다시 맞춘다
 		if v.aim:
@@ -1052,12 +1070,14 @@ func update(dt: float) -> void:
 			_form_progress(v, sq)
 		if not sq.dead:
 			_follow(v, sq, dt)
-		var want := 0 if near else 1
+		var want := _hull_lod(v, near)
 		if v.lod != want:
 			v.lod = want
+			var hull_materials: Array = mats[v.skin].get(v.faction, mats[v.skin][""])
 			for c in v.mmis.size():
 				if v.mmis[c]:
-					v.mmis[c].multimesh.mesh = meshes[want][c]
+					v.mmis[c].multimesh.mesh = _hull_mesh(v, c, want)
+					v.mmis[c].material_override = _hull_material(v, c, want, hull_materials[c])
 		if sq.dead:
 			_dying(v, dt)
 		else:

@@ -3,6 +3,8 @@ extends RefCounted
 const RADIUS := 64.0
 const WIDTH := RADIUS * 1.7320508075688772
 const ROW_HEIGHT := RADIUS * 1.5
+const NEIGHBORS := [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1),
+	Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
 
 static func cell(point: Vector2) -> Vector2i:
 	var r := point.y / ROW_HEIGHT

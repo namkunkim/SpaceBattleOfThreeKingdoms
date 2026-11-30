@@ -23,7 +23,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			"selected": battle.selected.map(func(f): return f.id), "emulated": e.device == InputEvent.DEVICE_ID_EMULATION})
 	if battle == null or battle.G.state != "play" or e.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT and not battle.my_sel().is_empty():
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
+		var context: bool = battle.has_method("sector_right_click") and battle._hit_fleet(e.position) != null
+		if battle.my_sel().is_empty() and not context:
+			return
 		_right = true
 		_dragging = false
 		_start = e.position
@@ -41,7 +44,8 @@ func _input(e: InputEvent) -> void:
 
 func _motion(p: Vector2) -> void:
 	if not _dragging:
-		if p.distance_to(_start) <= MOVE or battle.my_sel().is_empty():
+		var threshold := 8.0 if battle.has_method("sector_right_click") else MOVE
+		if p.distance_to(_start) < threshold or battle.my_sel().is_empty():
 			return
 		_dragging = true
 	touch.face_preview = {"p0": battle.s2w(_start), "p1": battle.s2w(p)}
@@ -57,6 +61,9 @@ func _release(p: Vector2) -> void:
 		touch.face_preview = {}
 		if not battle.my_sel().is_empty():
 			battle.order_move(q, false, rad_to_deg(d.angle()))   # 누른 곳으로 이동, 끈 방향으로 도착 방향
+		return
+	if battle.has_method("sector_right_click"):
+		battle.sector_right_click(_start)
 		return
 	if battle.my_sel().is_empty():   # 끌지 않은 오른쪽 클릭: 이동 / 적이면 공격
 		return

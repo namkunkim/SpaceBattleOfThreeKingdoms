@@ -50,6 +50,14 @@ func _draw() -> void:
 	if battle == null or battle.G.is_empty() or battle.G.state == "brief":
 		return
 	_proj_begin()
+	if battle.has_method("uses_sector_map") and battle.uses_sector_map():
+		if battle.placing:
+			for f in battle.my_sel():
+				draw_polyline(_ground_ring(f.spawn, f.place_r, 64), Color(UiTheme.GOLD_HI, 0.6), 1.6, true)
+		for f in battle.fleets:
+			if f.contact == "estimated" or f.contact == "lost":
+				_contact(f)
+		return
 	_terrain()
 	var pf = battle.flag(0)
 	var ef = battle.flag(1)

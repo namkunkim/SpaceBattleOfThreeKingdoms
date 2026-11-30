@@ -1,6 +1,8 @@
 class_name BattleSource
 extends RefCounted
 
+const SectorFormation := preload("res://view/sector/sector_formation.gd")
+
 # 표현 계층이 전투 상태를 읽는 유일한 통로.
 # 지금은 POC(FleetBattle3D.gd)의 Fleet 객체를 읽는다. M1에서 BattleProjection이 정해지면
 # 이 파일만 고쳐 같은 모양의 사전을 돌려주면 된다.
@@ -120,7 +122,7 @@ const ENGAGE_MARGIN := 1.15
 func quiet() -> bool:
 	if not battle.missiles.is_empty() or not battle.swarms.is_empty():
 		return false
-	var reach := maxf(battle.MISSILE_R, battle.FIGHTER_R) * ENGAGE_MARGIN
+	var reach := _legacy_engagement_floor()
 	for a in battle.fleets:
 		if a.dead or a.side != 0:
 			continue
@@ -131,10 +133,16 @@ func quiet() -> bool:
 				return false
 	return true
 
+func _legacy_engagement_floor() -> float:
+	# Sector range_r already includes the longest equipped weapon.
+	if battle.has_method("uses_sector_map") and battle.uses_sector_map():
+		return 0.0
+	return maxf(battle.MISSILE_R, battle.FIGHTER_R) * ENGAGE_MARGIN
+
 # 접적까지 예상 시간(게임 초, 리뷰 U8 "접적까지 약 40초"). 가장 가까운 아군·적 쌍이 서로 다가간다고 본 어림값.
 # POC 이동 속도는 62 × 함대 속도 계수다. 조용하지 않으면 0.
 func engage_eta() -> float:
-	var reach := maxf(battle.MISSILE_R, battle.FIGHTER_R) * ENGAGE_MARGIN
+	var reach := _legacy_engagement_floor()
 	var best := INF
 	for a in battle.fleets:
 		if a.dead or a.side != 0:
@@ -218,7 +226,18 @@ func formation_options() -> Array:
 	for f in battle.my_sel():
 		if f.side == 0:
 			sel.append({"name": f.fname, "formation_id": f.formation_id, "form_to": f.form_to, "form_left_s": f.form_left_s, "form_info": f.form_info})
-	return FormationTab.options(combat, sel)
+	var options := FormationTab.options(combat, sel)
+	if not battle.has_method("uses_sector_map") or not battle.uses_sector_map():
+		return options
+	var offered: Array = []
+	for id in SectorFormation.POLICY.ids:
+		for option in options:
+			if option.id == id:
+				option.shape = "sector:" + id
+				option.directive = SectorFormation.PURPOSE[id]
+				offered.append(option)
+				break
+	return offered
 
 # 지휘력(CP)은 POC 규칙의 자원이다. salvo 규칙(시나리오 프로필)은 CP를 쓰지 않는다.
 func uses_cp() -> bool:

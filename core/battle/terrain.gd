@@ -58,6 +58,9 @@ func can_traverse(from: Vector2, to: Vector2) -> bool:
 				return false
 	return true
 
+func navigation_blockers() -> Array[PackedVector2Array]:
+	return _blockers.duplicate()
+
 func next_waypoint(from: Vector2, to: Vector2) -> Vector2:
 	if can_traverse(from, to):
 		return to

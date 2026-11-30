@@ -34,11 +34,19 @@ func _map() -> Rect2:
 func _scale() -> float:
 	return _map().size.x / battle.field().x
 
+func _sector_map():
+	if battle.has_method("uses_sector_map") and battle.uses_sector_map():
+		return battle.view3d.map
+	return null
+
+func _map_scale() -> Vector2:
+	return _map().size / battle.field() if _sector_map() != null else Vector2.ONE * _scale()
+
 func _w2r(p: Vector2) -> Vector2:
-	return _map().position + p * _scale()
+	return _map().position + p * _map_scale()
 
 func _r2w(p: Vector2) -> Vector2:
-	return (p - _map().position) / _scale()
+	return (p - _map().position) / _map_scale()
 
 func _draw() -> void:
 	if battle == null or battle.G.is_empty():
@@ -47,6 +55,14 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.04, 0.055, 0.78))
 	draw_rect(Rect2(Vector2.ZERO, size).grow(-0.5), UiTheme.GOLD_LINE, false, 1.0)
 	draw_rect(m, Color(0.1, 0.18, 0.2, 0.55))
+	var sector = _sector_map()
+	if sector != null:
+		var background: Texture2D = sector.minimap_texture()
+		if background != null:
+			draw_texture_rect(background, m, false)
+		for system in sector.systems:
+			var uv: Vector2 = (system.p - sector.MAP.position) / sector.MAP.size
+			draw_circle(m.position + uv * m.size, 1.4, Color(system.color, 0.8), true, -1.0, true)
 	# 먹선 눈금: 전장을 4×3으로 가른다
 	for i in range(1, 4):
 		draw_line(Vector2(m.position.x + m.size.x * i / 4.0, m.position.y), Vector2(m.position.x + m.size.x * i / 4.0, m.end.y), Color(UiTheme.GOLD_LINE, 0.12), 1.0)
@@ -56,9 +72,12 @@ func _draw() -> void:
 	if pf:
 		draw_arc(_w2r(pf.pos), battle.CMD_R * _scale(), 0.0, TAU, 48, Color(UiTheme.ALLY, 0.4), 1.0, true)
 	for f in battle.fleets:
-		if f.dead:
+		if f.dead or (sector != null and f.side != 0 and f.contact not in ["confirmed", "estimated"]):
 			continue
 		var p := _w2r(f.pos)
+		if sector != null and f.side != 0 and f.contact == "estimated":
+			draw_circle(p, 3.0, Color(UiTheme.GOLD_HI, 0.75), false, 1.0, true)
+			continue
 		var sel: bool = battle.selected.has(f)
 		var fk: String = battle.presentation.src.faction(f.id)
 		var col: Color = Color.WHITE if sel else Factions.of(fk).color
