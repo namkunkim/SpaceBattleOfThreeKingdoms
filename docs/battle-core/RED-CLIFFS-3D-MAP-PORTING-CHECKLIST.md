@@ -288,3 +288,11 @@
 ## 38. 홈 메뉴 정리
 
 - [x] 실제 게임 홈에는 **적벽대전 3D**와 **설정** 두 항목을 표시한다. Godot에서 3D 전투 진입·재진입, 홈 복귀, 설정 열기·닫기를 확인했다. [홈 화면](evidence/red-cliffs-3d-map-port/home-two-menu/home.png)
+
+## 39. 2D 전투 녹화 검토 반영
+
+- [x] 축소 화면에서 밀집한 확인 적 함대는 수량 라벨로 묶는다. 확대하거나 표식 위에 커서를 올리면 개별 이름을 표시한다. 선택 함대명과 사거리 문구에 배치 우선순위를 준다. [밀집 라벨](evidence/red-cliffs-3d-map-port/video-review-ui/01-compact-enemy-labels.png)
+- [x] 선택 함대에 초점을 맞출 때 상단 조작부와 하단 지휘관 패널 사이를 기준으로 삼는다. 최대 축소 상태에서 패널에 가려진 선택 함대는 보조 표식으로 표시한다. [카메라 초점](evidence/red-cliffs-3d-map-port/video-review-ui/02-hud-safe-focus.png)
+- [x] 승인된 이동은 목적지 펄스와 청록색 점선으로 표시한다. 도착 방향을 지정하면 별도의 금색 화살표가 나타난다. [이동과 방향](evidence/red-cliffs-3d-map-port/video-review-ui/03-move-path-and-heading.png)
+- [x] 발사점과 명중 지점에 서로 다른 표식을 추가했다. 항복 후에도 함대 카드에 사령관 이름과 항복 상태를 표시한다. [발사와 피격](evidence/red-cliffs-3d-map-port/video-review-ui/04-launch-and-impact.png) · [항복 카드](evidence/red-cliffs-3d-map-port/video-review-ui/05-surrender-card.png)
+- [x] 아스트라 검토에서 발견한 군집 라벨의 호버 위치 불일치를 보완했다. 실제 라벨 배치와 호버 판정은 같은 화면 영역을 사용한다. Godot 경로 검사 187개를 통과했고, 창 모드에서 군집 라벨 위에 마우스를 올렸을 때 개별 함대명이 펼쳐지는 화면을 확인했다. [개별 함대명 표시](evidence/red-cliffs-3d-map-port/video-review-ui/06-enemy-labels-hover.png)

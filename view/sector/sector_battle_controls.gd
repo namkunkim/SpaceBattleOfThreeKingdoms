@@ -271,6 +271,12 @@ func _zoom_map(point: Vector2, factor: float) -> void:
 		battle.set_sector_overview(false, point)
 	elif factor > 1.0 and not battle.rig.overview and battle.cam_z >= boundary * 1.22:
 		battle.set_sector_overview(true, point)
+	if factor > 1.0 and battle.rig.overview and battle.rig.detail_blend <= 0.001 and not battle.hud_hidden \
+			and battle.cam_z < battle.rig.overview_zoom():
+		var selection: Array = battle.my_sel()
+		var info: Control = battle.presentation.hud.info
+		if not selection.is_empty() and info.is_visible_in_tree() and info.get_global_rect().has_point(battle.w2s(selection.back().pos)):
+			battle.focus_sector_fleet(selection.back())
 
 func _over_hud(point: Vector2) -> bool:
 	if get_global_rect().has_point(point) or (context_panel.visible and context_panel.get_global_rect().has_point(point)):

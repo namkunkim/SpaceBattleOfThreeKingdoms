@@ -14,6 +14,7 @@ var sector_overlay: Node2D
 var sector_groups: Dictionary[int, Dictionary] = {}
 var sector_hex_lines_enabled := true
 var _synchronizing_sector_group := false
+var _rejected_orders := 0
 
 func _ready() -> void:
 	rig = SectorCamera.new()
@@ -149,6 +150,8 @@ func _update_sector_hex_mode() -> void:
 
 func _on_event(event: Dictionary) -> void:
 	super._on_event(event)
+	if event.kind == "rejected":
+		_rejected_orders += 1
 	if event.kind == "salvo" and is_instance_valid(sector_overlay):
 		sector_overlay.add_salvo(event)
 
@@ -414,10 +417,13 @@ func issue_sector_move(target: Vector2, selection: Array, strafe := false, facin
 	var args := {"fleet_offsets": offsets, "strafe": strafe}
 	if facing != null:
 		args["facing_deg"] = float(facing)
+	var rejected_before := _rejected_orders
 	issue(BattleCommands.make("move", ids, -1, target, args))
+	if _rejected_orders != rejected_before:
+		return
 	if number != 0 and facing != null:
 		sector_groups[number].heading = deg_to_rad(float(facing))
-	marker = {"pos": target, "t": 1.2, "foe": false}
+	marker = {"pos": target, "t": 1.2, "foe": false, "sector_move": not placing}
 	refresh_panel()
 
 func show_sector_extent() -> void:
@@ -425,18 +431,31 @@ func show_sector_extent() -> void:
 	rig.cam_z = rig.overview_zoom()
 	set_sector_overview(true)
 func show_sector_intermediate() -> void:
-	_focus_selected_sector_fleet()
 	rig.cam_z = rig.zoom_for_span(SectorCamera.INTERMEDIATE_SPAN)
 	set_sector_overview(true)
+	_focus_selected_sector_fleet()
 
 func show_sector_detail(close := false) -> void:
-	_focus_selected_sector_fleet()
 	rig.cam_z = rig.zoom_for_span(SectorCamera.CLOSE_SPAN if close else SectorCamera.DETAIL_SPAN)
 	set_sector_overview(false)
+	_focus_selected_sector_fleet()
 
 func _focus_selected_sector_fleet() -> void:
 	var selection := my_sel()
 	if not selection.is_empty():
-		rig.cam_pos = selection.back().pos
+		focus_sector_fleet(selection.back())
 	elif inspect != null and not inspect.dead:
-		rig.cam_pos = inspect.pos
+		focus_sector_fleet(inspect)
+
+func focus_sector_fleet(fleet: BattleViewModel.FleetView) -> void:
+	rig.cam_pos = fleet.pos
+	if rig.overview and rig.detail_blend <= 0.001 and not hud_hidden and is_instance_valid(sector_controls):
+		rig.update()
+		var deck = presentation.hud
+		var center := vsize * 0.5
+		var upper := sector_controls.get_global_rect().end.y + 16.0
+		var lower: float = deck.info.get_global_rect().position.y - 24.0 if deck.info.is_visible_in_tree() else vsize.y * 0.82
+		if lower > upper:
+			center.y = (upper + lower) * 0.5
+			rig.cam_pos += fleet.pos - rig.s2w(center)
+	rig.clamp_cam()

@@ -12,7 +12,7 @@ func tint(fleet: BattleViewModel.FleetView) -> Color:
 		"shu": return Color("#2c8967")
 		_: return Color("#a0b7cb")
 
-func draw(canvas: Node2D, fleet: BattleViewModel.FleetView, point: Vector2, scale: float, opacity: float, roster: int, renderer: Node, selected: bool) -> void:
+func draw(canvas: Node2D, fleet: BattleViewModel.FleetView, point: Vector2, scale: float, opacity: float, roster: int, renderer: Node, selected: bool, show_name := true) -> void:
 	var ink := Color(tint(fleet), opacity)
 	var roles: Array = renderer.marker_hulls(fleet.id, 3 + roster)
 	var faction: String = ScenarioRoster.FACTION_KEY.get(fleet.faction, fleet.faction)
@@ -30,7 +30,8 @@ func draw(canvas: Node2D, fleet: BattleViewModel.FleetView, point: Vector2, scal
 	var radius := marker_radius(scale, roster)
 	if selected:
 		canvas.draw_rect(Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), Color(ink, opacity * 0.86), false, 1.0)
-	draw_label(canvas, fleet.fname + " 함대", point + Vector2(0, radius + 12), ink)
+	if show_name:
+		draw_label(canvas, fleet.fname + " 함대", point + Vector2(0, radius + 12), ink)
 
 func marker_radius(scale: float, roster: int) -> float:
 	return (25.0 if roster == 0 else 46.0) * scale

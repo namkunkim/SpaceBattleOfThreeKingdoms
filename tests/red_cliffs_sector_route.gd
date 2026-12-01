@@ -653,6 +653,39 @@ func _check_gameplay_review_fixes(battle: Node) -> void:
 		and battle.selected.has(fleet) and fleet.pos == expected_position and state.pos == expected_position,
 		"fleet behind the right HUD can be found and clicked without moving its marker")
 	await _capture("review-03-hud-fleet-label")
+	var old_camera: Vector2 = battle.cam_pos
+	var old_zoom: float = battle.cam_z
+	var focus_position: Vector2 = battle.field() * 0.5
+	fleet.pos = focus_position
+	battle.cam_z = battle.rig.zoom_for_span(battle.rig.INTERMEDIATE_SPAN)
+	battle.focus_sector_fleet(fleet)
+	var focus_screen: Vector2 = battle.w2s(focus_position)
+	_check(focus_screen.y > battle.sector_controls.get_global_rect().end.y
+		and focus_screen.y < deck.info.get_global_rect().position.y,
+		"2D fleet focus fits between the top controls and commander panel")
+	var contacts: Array[BattleViewModel.FleetView] = []
+	for offset in [Vector2(-80, 0), Vector2(-45, 0), Vector2(220, 0)]:
+		var foe := BattleViewModel.FleetView.new()
+		foe.side = 1
+		foe.contact = "confirmed"
+		foe.pos = battle.s2w(focus_screen + offset)
+		foe.ppos = foe.pos + Vector2.ONE
+		foe.tpos = foe.pos
+		contacts.append(foe)
+	var clusters: Array = overlay._enemy_label_clusters(contacts)
+	_check(clusters.size() == 2 and clusters[0].size() == 2 and clusters[1].size() == 1,
+		"compact enemy labels group neighboring contacts and retain separated contacts")
+	state.out = "surrender"
+	state.dead = true
+	var view := BattleViewModel.new()
+	view.apply(battle.sim.projection(0))
+	_check(view.by_id[state.id].dead and view.by_id[state.id].out == "surrender",
+		"fleet card retains the public surrender state after loss")
+	state.out = ""
+	state.dead = false
+	battle.cam_z = old_zoom
+	battle.cam_pos = old_camera
+	battle.rig.clamp_cam()
 	battle.selected.assign(original_selection)
 	battle.refresh_panel()
 	fleet.pos = old_position
@@ -749,7 +782,8 @@ func _check_sector_hex(battle: Node) -> void:
 		_click(battle.w2s(destination), MOUSE_BUTTON_RIGHT)
 		var command: Dictionary = battle.sim.command_log.back()
 		_check(battle.sim.command_log.size() == before + 1 and command.kind == "move" and command.point.distance_to(center) < 0.05
-			and state.has_move and state.move_to.distance_to(center) < 0.05 and battle.marker.pos == command.point and state.route.is_empty(),
+			and state.has_move and state.move_to.distance_to(center) < 0.05 and battle.marker.pos == command.point
+			and battle.marker.get("sector_move", false) and state.route.is_empty(),
 			"2D right click places the direct destination and its marker at the clicked hex center")
 	await _capture("74-sector-hex")
 	var logged: int = battle.sim.command_log.size()
