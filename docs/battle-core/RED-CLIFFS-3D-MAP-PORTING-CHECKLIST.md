@@ -279,3 +279,12 @@
 - [x] 2D 성계에서 일반 탐지 2칸, 탐지 지원 함선·스킬 3칸, 모든 무기 사거리 1칸을 항상 적용한다. `헥사 선 표시`는 격자 선의 표시만 바꾼다. 3D 전환 시 3D 교전 규칙을 적용한다.
 - [x] 마지막 접촉 좌표가 한 칸 안에 남아 있어도 적 함대의 실제 위치가 두 칸 이상 떨어지면 2D에서 무기를 발사할 수 없다.
 - [x] Godot 헤드리스 경로 검사 170개를 통과했다. 줌 변경·F8·헥사 선 숨기기 뒤의 거리 판정과 3D 전환을 검사했다. 아스트라가 사용자의 녹화본과 수정 코드를 검토했다. [헥사 선을 숨긴 2D 탐지·공격 범위](evidence/red-cliffs-3d-map-port/hex-transit-dwell/03-2d-ranges-with-grid-hidden.png)
+
+## 37. 동오 Blender R6 전투 모델
+
+- [x] `(DONE) 동오 함선 디자인 재작업`의 Blender R6 GLB 8종을 적벽대전 3D의 기존 동오 함종 슬롯에 적용했다. 전열함·포격함·공성함·보급함·전자전함·요격함·강습모함·고속정이다. 각 런타임 GLB가 해당 원본과 일치함을 해시로 확인했다.
+- [x] Godot에서 8종의 메시와 금속 표면 텍스처를 확인했다. 3D 전투의 주유 함대에서 선체 방향과 선미 추진 효과를 확인했다. [함종별 8종](evidence/red-cliffs-3d-map-port/wu-r6-models/01-dongwu-r6-eight-runtime-hulls.png) · [전투 화면](evidence/red-cliffs-3d-map-port/wu-r6-models/02-dongwu-battle.png)
+
+## 38. 홈 메뉴 정리
+
+- [x] 실제 게임 홈에는 **적벽대전 3D**와 **설정** 두 항목을 표시한다. Godot에서 3D 전투 진입·재진입, 홈 복귀, 설정 열기·닫기를 확인했다. [홈 화면](evidence/red-cliffs-3d-map-port/home-two-menu/home.png)

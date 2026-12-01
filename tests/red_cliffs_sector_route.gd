@@ -71,7 +71,7 @@ func _run() -> void:
 	change_scene_to_file(ENTRY)
 	await _frames(6)
 	var menu := _find_button(current_scene, "적벽대전 3D")
-	if not _check(menu != null, "new home menu"):
+	if not _check(menu != null and _has_sector_home_menu(current_scene.screen), "home shows only Red Cliffs 3D and Settings"):
 		quit(1)
 		return
 	await _capture("01-home-menu")
@@ -547,19 +547,15 @@ func _run() -> void:
 	await _frames(6)
 	_check(current_scene.scene_file_path == ENTRY, "main deck returns to home")
 	await _capture("05-returned-home")
-	var original := _find_button(current_scene, "적벽대전 시작")
-	if original:
-		original.pressed.emit()
-		await _frames()
 	var entry = current_scene
-	_check(entry.screen.flow.state == entry.screen.Flow.State.STORY, "original Red Cliffs menu still opens its story")
-	await _capture("22-original-menu")
-	await create_timer(0.30).timeout
-	var back := _find_button(entry, "뒤로 가기")
-	if back:
-		back.pressed.emit()
-	await create_timer(0.30).timeout
-	_check(entry.screen.flow.state == entry.screen.Flow.State.SELECT, "original story still returns to home selection")
+	var settings := _find_button(entry, "설정")
+	if _check(settings != null and _has_sector_home_menu(entry.screen), "returning home restores the two menu entries"):
+		_click(settings.get_global_rect().get_center())
+		await _frames()
+		if _check(is_instance_valid(entry.screen._settings_overlay) and not entry.screen.body.visible, "Settings still opens from home"):
+			entry.screen._settings_overlay.closed.emit()
+			await _frames()
+			_check(entry.screen.body.visible and _has_sector_home_menu(entry.screen), "closing Settings restores the two menu entries")
 	menu = _find_button(current_scene, "적벽대전 3D")
 	if menu:
 		menu.pressed.emit()
@@ -573,6 +569,9 @@ func _run() -> void:
 		var audio_release := preload("res://tests/lib/headless_audio_shutdown.gd")
 		_check(await audio_release.release(self, current_scene), "battle audio and scene release")
 	quit(0 if failures == 0 else 1)
+
+func _has_sector_home_menu(screen: Control) -> bool:
+	return screen.buttons.map(func(button: Button): return button.text) == ["적벽대전 3D", "설정"]
 
 func _check_gameplay_review_fixes(battle: Node) -> void:
 	var deck = battle.presentation.hud
