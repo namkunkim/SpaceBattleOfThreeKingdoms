@@ -1,12 +1,14 @@
 extends Node2D
 
-const MAP := Rect2(-3200.0, -2100.0, 6400.0, 4200.0)
+const ORIGINAL_MAP := Rect2(-3200.0, -2100.0, 6400.0, 4200.0)
+const MAP := Rect2(ORIGINAL_MAP.position * 2.0, ORIGINAL_MAP.size * 2.0)
 const CLEAR := Vector2(285.0, 235.0)
 const CENTRAL_SYSTEM := Vector2(72.0, -42.0)
 const GAS_COLORS := [Color("#627ba3"), Color("#876686"), Color("#508e87"), Color("#927056")]
 const MAP_SEED := 683210
-const NAVIGATION_GRID := Vector2i(128, 84)
+const NAVIGATION_GRID := Vector2i(256, 168)
 const NAVIGATION_DENSITY := 0.106
+const OUTER_NAVIGATION_DENSITY := 0.284
 
 static var _navigation := {}
 
@@ -108,7 +110,8 @@ func _build_navigation_field() -> Dictionary:
 	for y in NAVIGATION_GRID.y:
 		for x in NAVIGATION_GRID.x:
 			var point := MAP.position + (Vector2(x, y) + Vector2(0.5, 0.5)) / resolution * MAP.size
-			if _navigation_density(point) >= NAVIGATION_DENSITY:
+			var threshold := NAVIGATION_DENSITY if ORIGINAL_MAP.has_point(point) else OUTER_NAVIGATION_DENSITY
+			if _navigation_density(point) >= threshold:
 				mask.set_pixel(x, y, Color.WHITE)
 	var bitmap := BitMap.new()
 	bitmap.create_from_image_alpha(mask)

@@ -1038,6 +1038,9 @@ func _allows_placement(_fleets: Array[FleetState], _displacement: Vector2) -> bo
 func _movement_position(_fleet: FleetState, _from: Vector2, to: Vector2) -> Vector2:
 	return to
 
+func _movement_speed_limit(_fleet: FleetState) -> float:
+	return INF
+
 func _arrived_at_waypoint(fleet: FleetState, radius: float) -> bool:
 	return fleet.pos.distance_to(fleet.move_to) < radius
 
@@ -1117,6 +1120,8 @@ func _fleet_phase(timers: bool) -> void:
 				spd *= 1.0 + cmd.penalty(f, "move_pct")   # 승계 혼선·지휘 한도 초과(§4.14)
 			if skills:
 				spd *= skills.mulf(f, "speed_mul_bp")   # 특기 질주·신속(P8a)
+		var speed_limit := _movement_speed_limit(f)
+		spd = minf(spd, speed_limit)
 		var route_missing := false
 		if has_dest and terrain != null:
 			var waypoint := terrain.next_waypoint(f.pos, dest)
@@ -1161,7 +1166,8 @@ func _fleet_phase(timers: bool) -> void:
 			if f.flip_wait > 0:
 				pass   # 방금 반전했다: 이번 걸음은 멈춘다
 			elif dd < spd * R.settle_speed_share:
-				f.pos += (dest - f.pos) * BattleRules.lerp_k(R.arrive_k_ref * BattleRules.REF_DT, dt)
+				var settling_share := BattleRules.lerp_k(R.arrive_k_ref * BattleRules.REF_DT, dt)
+				f.pos += (dest - f.pos) * minf(settling_share, speed_limit * dt / maxf(dd, 0.001))
 			else:
 				var k: float = maxf(R.min_turn_cos, cos(BattleRules.ang_diff(f.heading, a)))
 				var stp := minf(spd * dt * k, dd)

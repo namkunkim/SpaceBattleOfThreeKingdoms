@@ -38,6 +38,13 @@ func init_fleet(fleet: FleetState, definition: Dictionary) -> void:
 		mapped["counter_launch"] = false
 	super.init_fleet(fleet, mapped)
 
+func formation_speed_limit(fleet: FleetState) -> float:
+	var mobility := float(C.formations[_form_id(fleet)].mobility_bp)
+	return CombatHex.CELL_DISTANCE * (1.0 + mobility / BattleRules.BP)
+
+func _speed(fleet: FleetState) -> float:
+	return minf(super._speed(fleet), formation_speed_limit(fleet))
+
 func form_block(fleet: FleetState, formation: String) -> String:
 	if formation not in SectorFormation.POLICY.ids:
 		return "unknown_formation"

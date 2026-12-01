@@ -39,8 +39,41 @@ func _ready() -> void:
 
 func _new_battle_sim(seed_id: int, profile: Dictionary) -> BattleSim:
 	if not profile.get("rules", {}).is_empty() and profile.has("combat"):
+		_extend_sector_field(profile)
 		_place_fleets_in_lanes(profile)
 	return SectorSim.new(seed_id, BattleRules.TICK_HZ, profile)
+
+func _extend_sector_field(profile: Dictionary) -> void:
+	var previous := Vector2(float(profile.rules.world_w), float(profile.rules.world_h))
+	var padding := previous * 0.5
+	profile.rules.world_w = previous.x * 2.0
+	profile.rules.world_h = previous.y * 2.0
+	var terrain: Dictionary = profile.combat.get("terrain", {})
+	for zone: Dictionary in terrain.get("zones", []):
+		zone.rect[0] += padding.x
+		zone.rect[1] += padding.y
+	var sites: Array = profile.combat.get("supply", {}).get("bases", []) \
+		+ profile.get("scenario", {}).get("escape_points", {}).values()
+	for site: Dictionary in sites:
+		site.position[0] += padding.x
+		site.position[1] += padding.y
+	var movement: Dictionary = terrain.get("movement_field", {})
+	if not movement.is_empty():
+		var columns := int(movement.columns)
+		var rows := int(movement.rows)
+		var expanded_columns := columns * 2 - 1
+		var expanded_rows := rows * 2 - 1
+		var x_offset := columns >> 1
+		var y_offset := rows >> 1
+		var costs: Array = []
+		costs.resize(expanded_columns * expanded_rows)
+		costs.fill(BattleRules.BP)
+		for y in rows:
+			for x in columns:
+				costs[(y + y_offset) * expanded_columns + x + x_offset] = movement.move_cost_bp[y * columns + x]
+		movement.columns = expanded_columns
+		movement.rows = expanded_rows
+		movement.move_cost_bp = costs
 
 func _place_fleets_in_lanes(profile: Dictionary) -> void:
 	var map := SectorMap.new()

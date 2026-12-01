@@ -6,6 +6,7 @@ const SectorMap := preload("res://view/sector/sector_map.gd")
 const RANGE_SCALE := 0.36
 const ARRIVAL_RADIUS := 0.08
 const HEX_AI_STANDOFF := CombatHex.CELL_DISTANCE * 0.75
+const FORMATION_MOBILITY_BP := {"FRM-06": 5000, "FRM-05": 0, "FRM-01": 0, "FRM-02": 0, "FRM-03": -5000}
 
 class SectorSkills extends SkillCore:
 	func extends_detection(fleet: FleetState) -> bool:
@@ -119,6 +120,12 @@ func _movement_position(fleet: FleetState, from: Vector2, to: Vector2) -> Vector
 	_waiting_for_berth.erase(fleet.id)
 	return candidate
 
+func _movement_speed_limit(fleet: FleetState) -> float:
+	if salvo == null:
+		return super._movement_speed_limit(fleet)
+	var limit := (salvo as SectorSalvo).formation_speed_limit(fleet)
+	return minf(limit, fleet.speed_cap) if fleet.speed_cap > 0.0 and fleet.charge <= 0 else limit
+
 func _arrived_at_waypoint(fleet: FleetState, radius: float) -> bool:
 	if not super._arrived_at_waypoint(fleet, radius):
 		return false
@@ -129,11 +136,14 @@ func _arrived_at_waypoint(fleet: FleetState, radius: float) -> bool:
 		or _hex_occupancy({}, fleet.id, true).get(destination, 0) < CombatHex.FLEET_CAPACITY)
 
 func _fleet_phase(timers: bool) -> void:
+	var group_speeds := {}
 	for fleet: FleetState in st.fleets:
 		if fleet.dead or not fleet.has_move:
 			_waiting_for_berth.erase(fleet.id)
 			_deferred_berths.erase(fleet.id)
 			continue
+		if fleet.move_grp != 0:
+			group_speeds[fleet.move_grp] = minf(group_speeds.get(fleet.move_grp, INF), fleet.speed)
 		if morale and morale.forced(fleet):
 			_deferred_berths.erase(fleet.id)
 			continue
@@ -147,6 +157,10 @@ func _fleet_phase(timers: bool) -> void:
 				_waiting_for_berth[fleet.id] = true
 		if fleet.route.is_empty() and current == _position_cell(fleet.move_to):
 			_move_to_open_berth(fleet, fleet.pos, true, _hex_occupancy({}, fleet.id, true))
+	if not group_speeds.is_empty():
+		for fleet: FleetState in st.fleets:
+			if fleet.has_move and group_speeds.has(fleet.move_grp):
+				fleet.speed_cap = group_speeds[fleet.move_grp]
 	super._fleet_phase(timers)
 
 func _holds_at_waypoint(fleet: FleetState) -> bool:
@@ -233,6 +247,8 @@ static func _with_sector_ranges(profile: Dictionary) -> Dictionary:
 		return profile
 	var result := profile.duplicate(true)
 	var combat: Dictionary = result.combat
+	for formation: String in FORMATION_MOBILITY_BP:
+		combat.formations[formation].mobility_bp = FORMATION_MOBILITY_BP[formation]
 	var movement_field: Dictionary = combat.get("terrain", {}).get("movement_field", {})
 	if not movement_field.is_empty():
 		movement_field["navigation"] = SectorMap.navigation_field()

@@ -396,7 +396,9 @@ func _draw_sector_hex_grid() -> void:
 		_hex_grid_key = grid_key
 		_rebuild_hex_dots(area, bounds, scale)
 	if not _hex_grid_dots.is_empty():
-		draw_multiline(_hex_grid_dots, Color(0.55, 0.71, 0.85, 0.24), 1.0, true)
+		var zoom_fraction: float = battle.cam_z / battle.rig.overview_zoom()
+		var alpha := lerpf(0.24, 0.12, smoothstep(0.65, 1.0, zoom_fraction))
+		draw_multiline(_hex_grid_dots, Color(0.55, 0.71, 0.85, alpha), 1.0, true)
 	if battle.hud_hidden:
 		return
 	var cursor := get_global_mouse_position()
