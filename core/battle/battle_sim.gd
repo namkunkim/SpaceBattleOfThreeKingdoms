@@ -158,13 +158,19 @@ func issue(cmd: Dictionary) -> void:
 # 사람 명령 적용: 직접 지휘로 바꾸고 적용. 특기는 거부되면 위임을 유지한다(Q100: 성공한 발동만 직접 지휘)
 func _apply_human(c: Dictionary) -> void:
 	if str(c.kind) != "skill":
-		_mark_direct(c)
+		var direct_after_success := _mark_direct_after_success(c)
+		if not direct_after_success:
+			_mark_direct(c)
 		var first_event := _events.size()
 		apply(c)
-		if hex_combat and str(c.kind) in ["move", "retreat", "rally"]:
+		var trace_move := hex_combat and str(c.kind) in ["move", "retreat", "rally"]
+		if direct_after_success or trace_move:
 			for i in range(first_event, _events.size()):
 				if _events[i].kind == "rejected":
 					return
+			if direct_after_success:
+				_mark_direct(c)
+		if trace_move:
 			for f in _cmd_fleets(c):
 				if f.has_move:
 					_hex_ordered_moves[f.id] = true
@@ -181,6 +187,9 @@ func _apply_human(c: Dictionary) -> void:
 # 플레이어가 명령한 전대는 직접 지휘가 된다(§5.4). AI 명령은 apply()를 바로 불러 여기를 거치지 않는다.
 const DIRECT_KINDS := ["stop", "move", "face", "attack", "charge", "retreat", "rally", "formation", "restore", "def", "missile", "fighter", "volley",
 	"letter", "withdraw", "ignite", "assault", "skill"]
+
+func _mark_direct_after_success(c: Dictionary) -> bool:
+	return false
 
 func _mark_direct(c: Dictionary) -> void:
 	if int(c.side) != 0 or not (str(c.kind) in DIRECT_KINDS):
@@ -270,9 +279,12 @@ func _spawn(d: Dictionary, side: int) -> FleetState:
 	return f
 
 func _spawn_reinf() -> void:
+	_spawn_reinforcement_roster(_reinf_def)
+
+func _spawn_reinforcement_roster(definitions: Array) -> void:
 	st.reinf = true
 	st.reinf_ms = st.clock_ms
-	for d in _reinf_def:
+	for d in definitions:
 		_spawn(d, 1)
 	emit("reinforcements")
 
@@ -774,6 +786,9 @@ func apply(c: Dictionary) -> void:
 						elif dv[ax] < -1e-9:
 							tk = minf(tk, (lo - f.pos[ax]) / dv[ax])
 				tk = maxf(0.0, tk)
+			if not _allows_placement(s, dv * tk):
+				_reject(L, "hex_capacity", side)
+				return
 			for f in s:
 				f.pos = BattleRules.quant_v(f.pos + dv * tk)
 				f.home = f.pos
@@ -1017,6 +1032,21 @@ func _trace_hex_move(f: FleetState, status: String, waypoint: Vector2, attempted
 	emit("hex_move", f.id, -1, f.pos, {"status": status, "destination": f.move_to,
 		"waypoint": waypoint, "attempted": attempted, "requested": requested})
 
+func _allows_placement(_fleets: Array[FleetState], _displacement: Vector2) -> bool:
+	return true
+
+func _movement_position(_fleet: FleetState, _from: Vector2, to: Vector2) -> Vector2:
+	return to
+
+func _arrived_at_waypoint(fleet: FleetState, radius: float) -> bool:
+	return fleet.pos.distance_to(fleet.move_to) < radius
+
+func _holds_at_waypoint(_fleet: FleetState) -> bool:
+	return false
+
+func _on_motion_end(_fleet: FleetState) -> void:
+	pass
+
 func _fleet_phase(timers: bool) -> void:
 	var flags := [st.flag(0), st.flag(1)]
 	for f in st.fleets:
@@ -1056,7 +1086,7 @@ func _fleet_phase(timers: bool) -> void:
 		# AI의 거리 유지/후퇴 이동은 사격 표적과 함께 존재한다. 이동 목적지를 추격으로 덮지 않는다.
 		if f.has_move:
 			var arrival_radius: float = 0.01 if hex_combat else R.arrive_r
-			if f.pos.distance_to(f.move_to) < arrival_radius:
+			if _arrived_at_waypoint(f, arrival_radius):
 				if f.route.is_empty():
 					if hex_combat and _hex_ordered_moves.has(f.id):
 						_trace_hex_move(f, "arrived", f.move_to, f.pos)
@@ -1065,7 +1095,7 @@ func _fleet_phase(timers: bool) -> void:
 					f.speed_cap = 0.0
 				else:
 					f.move_to = f.route.pop_front()   # 다음 경유점
-			if f.has_move:
+			if f.has_move and not _holds_at_waypoint(f):
 				has_dest = true
 				dest = f.move_to
 		elif tgt and not hex_combat:
@@ -1140,6 +1170,9 @@ func _fleet_phase(timers: bool) -> void:
 		var blocked := f.pos != old_pos and terrain != null and not terrain.can_traverse(old_pos, f.pos)
 		if blocked:
 			f.pos = old_pos
+		elif f.pos != old_pos:
+			f.pos = _movement_position(f, old_pos, attempted)
+		var restricted := not blocked and attempted != old_pos and f.pos == old_pos
 		if hex_combat and _hex_ordered_moves.has(f.id):
 			if not f.has_move:
 				_hex_ordered_moves.erase(f.id)
@@ -1156,7 +1189,9 @@ func _fleet_phase(timers: bool) -> void:
 			if (dest - old_pos).dot(blk - old_pos) > 0.0:
 				_hold_stop(f)
 				has_dest = false
-		f.moving = has_dest
+		if f.moving and not has_dest and not f.has_move:
+			_on_motion_end(f)
+		f.moving = has_dest and not restricted
 		if not has_dest and f.face_set and f.flip_wait == 0:
 			# 도착 방향: 도착한 뒤 지정한 방향으로 돌아선다(§4.2). 맞출 때까지는 자동 조준보다 우선한다
 			# 제자리 선회율은 movement.face_turn_deg_per_s가 있으면 그것(이동 중 선회율과 따로 정할 수 있다)

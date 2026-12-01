@@ -21,19 +21,16 @@ var attack_target := -1
 var attack_sources: Array = []
 var overview_button: Button
 var detail_button: Button
-var hex_button: Button
 var hex_lines_checkbox: CheckBox
 
 func setup(host: Node) -> void:
 	battle = host
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	offset_left = -425
+	offset_left = -385
 	offset_top = 104
 	add_theme_constant_override("separation", 8)
 	overview_button = _button("2D 성계", battle.show_sector_extent, true)
 	detail_button = _button("3D 성계", battle.show_sector_detail, true)
-	hex_button = _button("헥사", battle.toggle_sector_hex, true)
-	hex_button.tooltip_text = "2D 육각 격자·사거리 기준 전환 (F8)"
 	hex_lines_checkbox = CheckBox.new()
 	hex_lines_checkbox.name = "HexLines"
 	hex_lines_checkbox.text = "헥사 선 표시"
@@ -212,12 +209,9 @@ func _process(delta: float) -> void:
 	gather_button.disabled = not shared_group
 	overview_button.set_pressed_no_signal(battle.rig.overview)
 	detail_button.set_pressed_no_signal(not battle.rig.overview)
-	hex_button.visible = battle.rig.overview
-	hex_button.set_pressed_no_signal(battle.sector_hex_active())
 	if hex_lines_checkbox.visible != battle.rig.overview:
-		offset_left = -425 if battle.rig.overview else -300
+		offset_left = -385 if battle.rig.overview else -300
 		hex_lines_checkbox.visible = battle.rig.overview
-	hex_lines_checkbox.disabled = not battle.sector_hex_active()
 	hex_lines_checkbox.set_pressed_no_signal(battle.sector_hex_lines_enabled)
 	if not fighter_sources.is_empty() and battle.my_sel().map(func(f): return f.id) != fighter_sources:
 		cancel_fighter_targeting()

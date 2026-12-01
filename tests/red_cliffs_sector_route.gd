@@ -81,6 +81,8 @@ func _run() -> void:
 	if not _check(battle.scene_file_path == SECTOR and battle.sim != null, "mouse click opens sector scene"):
 		quit(1)
 		return
+	# The route injects its own input, including pause commands, in a background test window.
+	battle.presentation.hud.guard.enabled = false
 	await _capture("02-battle-brief")
 	var expected = STANDARD.instantiate()
 	root.add_child(expected)
@@ -104,6 +106,14 @@ func _run() -> void:
 		var vertical := SectorMap.to_battle(Vector2(map.vertical_axis(y), y), bounds)
 		open_lanes = open_lanes and terrain.can_traverse(horizontal, horizontal) and terrain.can_traverse(vertical, vertical)
 	_check(open_lanes and not terrain.navigation_blockers().is_empty(), "density blockers leave both visible cross lanes open")
+	var restricted_area := 0.0
+	for polygon: PackedVector2Array in terrain.navigation_blockers():
+		var signed_area := 0.0
+		for i in polygon.size():
+			signed_area += polygon[i].cross(polygon[(i + 1) % polygon.size()])
+		restricted_area += absf(signed_area) * 0.5
+	_check(absf(restricted_area / (bounds.x * bounds.y) - 0.60) < 0.005,
+		"navigation polygons cover approximately 60 percent of the battlefield")
 	var recorded_from := [Vector2(721.718, 555.473), Vector2(674.107, 580.161), Vector2(693.551, 568.871)]
 	var recorded_goals := [Vector2(806.214, 597.031), Vector2(758.603, 621.719), Vector2(778.047, 610.429)]
 	var recorded_routes_open := true
@@ -142,6 +152,10 @@ func _run() -> void:
 	_check_close_approach(approach)
 	_check_hex_weapon_roles(approach)
 	lifetime.release(approach)
+	var capacity: BattleSim = battle._prepare_game({}).sim
+	var reinforcement: Dictionary = Organization.load_auto(battle.profile_def, battle.difficulty).foe[0]
+	_check_hex_capacity(capacity, reinforcement)
+	lifetime.release(capacity)
 
 	var deck = battle.presentation.hud
 	deck.begin_battle()
@@ -150,6 +164,7 @@ func _run() -> void:
 	await _frames(5)
 	_check(battle.sector_hex_active() and battle.sim.sector_hex_ranges and not battle.cmds.hex_destinations,
 		"2D starts with hex display and combat ranges, and direct navigation")
+	await _check_gameplay_review_fixes(battle)
 	var minimap: RadarScope = deck.radar
 	var map_rect := minimap._map()
 	_check(minimap._w2r(Vector2.ZERO).is_equal_approx(map_rect.position)
@@ -158,8 +173,8 @@ func _run() -> void:
 	await _check_sector_hex(battle)
 	_key(KEY_F8)
 	await _frames()
-	_check(not battle.sector_hex_active() and not battle.sim.sector_hex_ranges and not battle.cmds.hex_destinations,
-		"F8 switches off the 2D hex display and ranges while leaving direct navigation")
+	_check(battle.sector_hex_active() and battle.sim.sector_hex_ranges and not battle.cmds.hex_destinations,
+		"F8 leaves 2D hex ranges and direct navigation active")
 	var overview = battle.sector_controls.overview_button
 	var detail = battle.sector_controls.detail_button
 	_check(battle.view3d.map.visible and overview.visible, "2D sector renders above main battle")
@@ -170,7 +185,6 @@ func _run() -> void:
 	battle.cam_pos = overview_center
 	battle.rig.update()
 	await _capture("03-sector-overview")
-	await _capture("36-free-space-no-hex")
 
 	var allies: Array = battle.alive(0)
 	var first = allies[1]
@@ -380,7 +394,8 @@ func _run() -> void:
 		_click(dest, MOUSE_BUTTON_RIGHT)
 	await _frames()
 	var actual: Dictionary = battle.sim.command_log.back()
-	_check(battle.sim.command_log.size() == orders + 1 and actual.kind == "move" and actual.point.distance_to(battle.s2w(dest)) < 0.1, "right click issues one move to the exact free-space destination")
+	var snapped: Vector2 = battle.sector_overlay.hex_center(battle.s2w(dest))
+	_check(battle.sim.command_log.size() == orders + 1 and actual.kind == "move" and actual.point.distance_to(snapped) < 0.1, "right click issues one move to the destination hex center")
 	await _capture("10-map-move-order")
 	if _check(deck.undo_bar.visible, "main lower undo panel appears"):
 		var undo: Button = deck.undo_bar._btn
@@ -551,6 +566,99 @@ func _run() -> void:
 		_check(await audio_release.release(self, current_scene), "battle audio and scene release")
 	quit(0 if failures == 0 else 1)
 
+func _check_gameplay_review_fixes(battle: Node) -> void:
+	var deck = battle.presentation.hud
+	_check(deck._enemy_objective_status()[0] == "적 미확인", "sector opening never reports an empty enemy roster as defeated")
+	await _capture("review-01-enemy-unconfirmed")
+	var contact := BattleViewModel.FleetView.new()
+	contact.side = 1
+	contact.contact = "estimated"
+	battle.fleets.append(contact)
+	var active: bool = deck._enemy_objective_status()[0] == "진행"
+	contact.contact = "lost"
+	_check(active and deck._enemy_objective_status()[0] == "적 미확인", "enemy objective reflects only public contacts during battle")
+	battle.fleets.erase(contact)
+	var outcome: Dictionary = battle.vm.outcome
+	battle.vm.outcome = {"over": true, "win": true, "limited": true}
+	var limited: bool = deck._enemy_objective_status()[0] == "미달성"
+	battle.vm.outcome.limited = false
+	_check(limited and deck._enemy_objective_status()[0] == "완료", "only a full victory completes the enemy defeat objective")
+	battle.vm.outcome = outcome
+
+	var allies: Array = battle.alive(0)
+	deck._clear_log()
+	for fleet in allies.slice(0, 2):
+		battle._had_move[fleet.id] = true
+		battle._last_dest[fleet.id] = fleet.pos
+	battle._note_arrivals()
+	_check(deck.log_items.size() == 1 and deck.log_items[0].kind == "arrival", "simultaneous fleet arrivals use one communication row")
+	battle._last_dest.clear()
+	battle._had_move.clear()
+	battle._on_event({"kind": "surrender", "sq": allies[1].id})
+	var alert: Control = deck.log_items.back().node
+	for i in 4:
+		battle.add_log("이동 완료", "arrival", null)
+	_check(deck.log_items.size() == 3 and deck.log_items.any(func(entry): return entry.node == alert),
+		"a fleet surrender warning survives a burst of movement messages")
+	if not capture_directory.is_empty() and DisplayServer.get_name() != "headless":
+		await create_timer(0.35).timeout
+		await _capture("review-02-surrender-log")
+	deck._clear_log()
+
+	var overlay = battle.sector_overlay
+	var occupied: Array[Rect2] = [Rect2(0, 0, 240, 65)]
+	var start := Rect2(6, 6, 100, 24)
+	var viewport := Rect2(0, 0, 240, 140)
+	var fallback: Rect2 = overlay._find_free_hud_fleet_label(start, occupied, viewport)
+	_check(fallback.has_area() and fallback.position.y >= occupied[0].end.y + 6.0,
+		"fleet label finds a free row when the left and upper routes are blocked")
+	var fleet: BattleViewModel.FleetView = allies[1]
+	var neighbor: BattleViewModel.FleetView = allies[2]
+	var state: FleetState = battle.sim.st.by_id(fleet.id)
+	var neighbor_state: FleetState = battle.sim.st.by_id(neighbor.id)
+	var old_state_position := state.pos
+	var old_neighbor_state_position := neighbor_state.pos
+	var old_position := fleet.pos
+	var old_previous := fleet.ppos
+	var neighbor_position := neighbor.pos
+	var neighbor_previous := neighbor.ppos
+	var original_selection: Array = battle.selected.duplicate()
+	fleet.pos = battle.s2w(deck.objectives.get_global_rect().get_center())
+	var expected_position := fleet.pos
+	state.pos = expected_position
+	neighbor_state.pos = expected_position
+	fleet.ppos = fleet.tpos + Vector2.ONE
+	neighbor.pos = fleet.pos
+	neighbor.ppos = neighbor.tpos + Vector2.ONE
+	overlay._fleet_map_offsets.erase(fleet)
+	overlay._fleet_map_offsets.erase(neighbor)
+	await _frames(3)
+	var label: Rect2 = overlay._hud_fleet_labels.get(fleet.id, Rect2())
+	var next_label: Rect2 = overlay._hud_fleet_labels.get(neighbor.id, Rect2())
+	_check(label.has_area() and next_label.has_area() and not label.intersects(next_label)
+		and label.get_center().distance_to(battle.w2s(fleet.pos)) < 160.0
+		and next_label.get_center().distance_to(battle.w2s(neighbor.pos)) < 160.0,
+		"overlapping fleets behind the right HUD get distinct nearby labels")
+	if label.has_area():
+		_click(label.get_center())
+		await _frames(3)
+	_check(label.has_area() and not deck.objectives.get_global_rect().intersects(label)
+		and battle.selected.has(fleet) and fleet.pos == expected_position and state.pos == expected_position,
+		"fleet behind the right HUD can be found and clicked without moving its marker")
+	await _capture("review-03-hud-fleet-label")
+	battle.selected.assign(original_selection)
+	battle.refresh_panel()
+	fleet.pos = old_position
+	fleet.ppos = old_previous
+	neighbor.pos = neighbor_position
+	neighbor.ppos = neighbor_previous
+	state.pos = old_state_position
+	neighbor_state.pos = old_neighbor_state_position
+	overlay._fleet_map_offsets.erase(fleet)
+	overlay._fleet_map_offsets.erase(neighbor)
+	await _frames(3)
+	_check(not overlay._hud_fleet_labels.has(fleet.id), "fleet label disappears after the marker returns to the visible map")
+
 func _check_sector_hex(battle: Node) -> void:
 	const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
 	var full_zoom: float = battle.cam_z
@@ -646,7 +754,7 @@ func _check_sector_hex(battle: Node) -> void:
 	await _frames()
 	_key(KEY_F8)
 	_check(not battle.sim.sector_hex_ranges and is_equal_approx(state.ranges.get("line_fire", 0.0), 64.8)
-		and not battle.cmds.hex_destinations and not battle.sector_controls.hex_button.visible and not checkbox.visible and state.move_to == pending_destination,
+		and not battle.cmds.hex_destinations and not checkbox.visible and state.move_to == pending_destination,
 		"3D hides hex controls and preserves an existing move")
 	_check(not battle.view3d.map.visible and battle.view3d.terrain.visible, "3D replaces the live 2D map with terrain")
 	await _capture("75-sector-3d-background")
@@ -664,10 +772,10 @@ func _check_sector_hex(battle: Node) -> void:
 	await _capture("76-sector-live-2d")
 	battle.cam_pos = SectorMap.to_battle(SectorMap.CENTRAL_SYSTEM, battle.field())
 	battle.rig.clamp_cam()
-	battle.toggle_sector_hex()
+	battle.set_sector_hex_lines(false)
 	await _frames()
 	await _capture("77-sector-system-detail")
-	battle.toggle_sector_hex()
+	battle.set_sector_hex_lines(true)
 	battle.sim.issue(BattleSim.command(0, [fleet.id], "stop"))
 	state.move_to = original_move
 	battle._pump()
@@ -699,8 +807,12 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 		var cells: int = expected[category]
 		target.pos = origin + Vector2.RIGHT * (cells * Rules.CELL_DISTANCE)
 		var accepted := not sim.salvo.qualifying(source, category, target).is_empty()
+		var seen_position := target.pos
 		target.pos += Vector2.RIGHT * Rules.CELL_DISTANCE
-		results.append(accepted and sim.salvo.qualifying(source, category, target).is_empty())
+		var rejected := sim.salvo.qualifying(source, category, target).is_empty()
+		sim.detect.contacts[0][target.id] = {"state": "estimated", "pos": seen_position}
+		results.append(accepted and rejected and sim.salvo.qualifying(source, category, target).is_empty())
+		sim.detect.contacts[0].erase(target.id)
 		source.pos = original_position
 		source.heading = original_heading
 		source.equip = original_equipment
@@ -732,6 +844,150 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 	if not stored.is_empty():
 		sim.detect.contacts[0][target.id] = stored
 	return results
+
+func _check_hex_capacity(sim: BattleSim, reinforcement: Dictionary) -> void:
+	const Hex := preload("res://scripts/sector/sector_combat_hex.gd")
+	sim.set_sector_hex_ranges(true)
+	_check(sim._respects_hex_capacity({}), "sector opening respects the two-fleet capacity")
+	var allies := sim.st.alive(0)
+	var ally: FleetState = allies[0]
+	var moving: FleetState = allies[1]
+	var runner: FleetState = allies[2]
+	var enemy: FleetState = sim.st.flag(1)
+	var open_cell := Hex.cell(sim.rs.world * 0.5)
+	var center := Hex.Grid.center(open_cell) * Hex.GRID_SCALE
+	var approach := center - Vector2(Hex.CELL_DISTANCE, 0)
+	var terrain := sim.terrain
+	sim.terrain = null
+	ally.pos = center
+	enemy.pos = center
+	enemy.wait = 0
+	moving.pos = approach
+	moving.spawn = approach
+	moving.heading = 0.0
+	moving.speed = 100.0
+	moving.target_id = -1
+	var corner_from := center + Vector2(-3.0, -13.4)
+	var corner_to := center + Vector2(3.0, -13.4)
+	_check(Hex.cell(corner_from) != open_cell and Hex.cell(corner_to) != open_cell
+		and sim._movement_position(moving, corner_from, corner_to) == corner_to,
+		"transit may cross the corner of a hex occupied by two stationary fleets")
+	moving.pos = center + Vector2(-12.01, 0.0)
+	moving.move_to = center + Vector2(-11.99, 0.0)
+	_check(not sim._arrived_at_waypoint(moving, 0.08), "a waypoint in a full hex cannot be reached from just outside")
+	moving.pos = approach
+	sim.apply(BattleSim.command(0, [moving.id], "place", -1, center))
+	_check(moving.pos == approach and sim.drain_events().any(func(e): return e.kind == "rejected" and e.value == "hex_capacity"),
+		"initial placement in a full mixed-side hex is rejected")
+	var exit_point := center + Vector2(Hex.CELL_DISTANCE, 0.0)
+	for traveler: FleetState in [moving, runner]:
+		traveler.pos = approach
+		traveler.heading = 0.0
+		traveler.speed = 100.0
+		traveler.has_move = true
+		traveler.strafe = true
+		traveler.move_to = center
+		traveler.route.assign([exit_point])
+	var both_crossed := false
+	var stop_rejected := false
+	for i in 40:
+		sim._fleet_phase(false)
+		if not both_crossed and Hex.cell(moving.pos) == open_cell and Hex.cell(runner.pos) == open_cell:
+			both_crossed = true
+			moving.control = "delegate"
+			sim.issue(BattleSim.command(0, [moving.id], "stop"))
+			stop_rejected = moving.has_move and moving.control == "delegate" and sim.drain_events().any(func(e): return e.kind == "rejected" and e.value == "hex_capacity")
+	_check(both_crossed and moving.pos.distance_to(exit_point) < 0.08 and runner.pos.distance_to(exit_point) < 0.08
+		and not moving.has_move and not runner.has_move,
+		"two moving fleets can share and pass a full mixed-side hex through a waypoint")
+	_check(stop_rejected, "rejecting a third stationary slot preserves travel and delegated control")
+	var parked: FleetState = allies[3]
+	var parked_position := parked.pos
+	runner.pos = approach
+	parked.pos = approach
+	moving.pos = center - Vector2(13.0, 0.0)
+	moving.has_move = true
+	moving.move_to = center
+	moving.strafe = true
+	sim._fleet_phase(false)
+	_check(sim._deferred_berths.get(moving.id) == center
+		and Hex.cell(moving.move_to) not in [open_cell, Hex.cell(approach)],
+		"a fleet approaching a full destination finds a holding slot if its current cell is also full")
+	for i in 40:
+		sim._fleet_phase(false)
+	var held_at := moving.pos
+	sim.set_sector_hex_ranges(false)
+	for i in 20:
+		sim._fleet_phase(false)
+	_check(moving.pos == held_at and sim._waiting_for_berth.has(moving.id) and moving.has_move
+		and sim._deferred_berths.get(moving.id) == center,
+		"switching to 3D leaves the waiting position and deferred order intact")
+	sim._sector_formation_args = {"keep_group_route": true}
+	sim._bundle_layout([moving, runner], moving.formation_id)
+	_check(sim._deferred_berths.get(moving.id) == center,
+		"a formation change that keeps the group route preserves the deferred destination")
+	sim._sector_formation_args.clear()
+	enemy.pos = exit_point
+	for i in 40:
+		sim._fleet_phase(false)
+	_check(not moving.has_move and Hex.cell(moving.pos) == open_cell,
+		"leaving a holding slot resumes the original destination in 3D as well")
+	sim.set_sector_hex_ranges(true)
+	enemy.pos = center
+	parked.pos = parked_position
+	runner.pos += Vector2(0.0, 96.0)
+	moving.pos = approach
+	moving.has_move = true
+	moving.move_to = center
+	moving.strafe = true
+	for i in 40:
+		sim._fleet_phase(false)
+	_check(Hex.cell(moving.pos) != open_cell and moving.has_move and not moving.moving,
+		"a third fleet waits outside a full mixed-side hex and retains its destination")
+	_check(sim._hex_occupancy({}).get(Hex.cell(moving.pos), 0) == 1,
+		"a physically waiting fleet occupies one slot in the approach hex")
+	enemy.pos = center + Vector2(Hex.CELL_DISTANCE, 0)
+	for i in 40:
+		sim._fleet_phase(false)
+	_check(Hex.cell(moving.pos) == open_cell and not moving.has_move,
+		"a waiting fleet resumes straight movement as soon as a slot opens")
+	enemy.has_move = true
+	enemy.move_to = center
+	enemy.heading = PI
+	enemy.speed = 100.0
+	enemy.strafe = true
+	for i in 40:
+		sim._fleet_phase(false)
+	_check(Hex.cell(enemy.pos) != open_cell and enemy.has_move,
+		"the same cap blocks enemy movement into a cell occupied by two allies")
+	sim.set_sector_hex_ranges(false)
+	for i in 20:
+		sim._fleet_phase(false)
+	_check(Hex.cell(enemy.pos) != open_cell and enemy.has_move and not sim.sector_hex_ranges,
+		"the same final-stop limit remains in 3D without activating hex combat ranges")
+	enemy.move_to = center
+	enemy.route.assign([approach])
+	var passed_in_3d := false
+	for i in 40:
+		sim._fleet_phase(false)
+		passed_in_3d = passed_in_3d or Hex.cell(enemy.pos) == open_cell
+	_check(passed_in_3d and Hex.cell(enemy.pos) == Hex.cell(approach),
+		"3D moving fleets still pass through occupied cells en route to another destination")
+	sim.terrain = terrain
+	var spawn := enemy.spawn
+	var definition := reinforcement.duplicate(true)
+	definition.merge({"x": spawn.x, "y": spawn.y, "flag": false}, true)
+	sim._reinf_def = [definition]
+	ally.pos = spawn
+	moving.pos = spawn
+	var size := sim.st.fleets.size()
+	sim.debug_spawn_reinf()
+	_check(sim.st.reinf and sim.st.fleets.size() == size + sim._reinf_def.size()
+		and sim._respects_hex_capacity({}) and Hex.cell(sim.st.fleets[size].pos) != Hex.cell(spawn),
+		"a reinforcement for a full cell spawns at a nearby navigable hex")
+	sim._deferred_berths[moving.id] = center
+	sim._bundle_layout([moving, runner], moving.formation_id)
+	_check(not sim._deferred_berths.has(moving.id), "a formation redeployment replaces the deferred destination")
 
 func _check_hex_weapon_roles(sim: BattleSim) -> void:
 	var baseline: Dictionary = sim.salvo.C.weapons.duplicate(true)
@@ -858,7 +1114,12 @@ func _free_move_point(battle: Node) -> Vector2:
 	var bounds := Rect2(Vector2.ONE * edge, battle.field() - Vector2.ONE * edge * 2.0)
 	for offset in [Vector2(127, -83), Vector2(173, -116), Vector2(68, -164), Vector2(190, 23), Vector2(44, -217), Vector2(105, -190)]:
 		var point: Vector2 = center + offset
-		if safe.has_point(point) and bounds.has_point(battle.s2w(point)) and battle._hit_fleet(point) == null and not battle.sector_controls._over_hud(point):
+		var destination: Vector2 = battle.s2w(point)
+		if battle.sector_hex_active():
+			destination = battle.sector_overlay.hex_center(destination)
+			if not battle.sim.terrain.can_traverse(destination, destination):
+				continue
+		if safe.has_point(point) and bounds.has_point(destination) and battle._hit_fleet(point) == null and not battle.sector_controls._over_hud(point):
 			return point
 	return Vector2.INF
 
@@ -873,12 +1134,13 @@ func _fighter(battle: Node) -> void:
 	var enemy: FleetState = enemies[0]
 	var other: FleetState = enemies[1]
 	sim.st.ai_timer = 999999
-	source.pos = Vector2(760, 655)
-	enemy.pos = source.pos + Vector2(46, 0)
+	battle.set_sector_overview(true)
+	source.pos = battle.sector_overlay.hex_center(Vector2(760, 655))
+	enemy.pos = source.pos + Vector2(24, 0)
 	other.pos = source.pos + Vector2(50, 100)
 	source.heading = (enemy.pos - source.pos).angle()
 	var contact_pos := enemy.pos
-	enemy.pos = source.pos + Vector2(sim.detect.view_range(source) + 1.0, 0)
+	enemy.pos = source.pos + Vector2(sim.detect.view_range(source) + 24.0, 0)
 	_check(sim.detect.score(1000, source, enemy) < int(sim.detect.D.estimated)
 		and not sim.detect.in_view(source, enemy), "strong sensors and formation width cannot detect past the sector range")
 	enemy.pos = source.pos + Vector2(150, 0)

@@ -48,6 +48,8 @@ class SectorDetection extends Detection:
 
 var sector_fighter_target := -1
 var sector_hex_ranges := false
+var _waiting_for_berth: Dictionary[int, bool] = {}
+var _deferred_berths: Dictionary[int, Vector2] = {}
 var _sector_formation_args := {}
 var _ordered_headings: Dictionary[int, float] = {}
 var _sector_hold_defaults: Dictionary
@@ -73,6 +75,138 @@ func set_sector_hex_ranges(enabled: bool) -> void:
 		for fleet: FleetState in st.fleets:
 			if not fleet.dead:
 				salvo.refresh_range(fleet)
+
+func _position_cell(point: Vector2) -> Vector2i:
+	var edge := Vector2.ONE * float(R.edge)
+	return CombatHex.cell(point.clamp(edge, rs.world - edge))
+
+func _hex_occupancy(positions: Dictionary, excluded := -1, reserve := false) -> Dictionary[Vector2i, int]:
+	var occupancy: Dictionary[Vector2i, int] = {}
+	for fleet: FleetState in st.fleets:
+		if fleet.dead or fleet.id == excluded:
+			continue
+		var cell := _position_cell(positions.get(fleet.id, fleet.pos))
+		var arriving := reserve and fleet.has_move and fleet.route.is_empty() and cell == _position_cell(fleet.move_to)
+		if positions.has(fleet.id) or arriving or _waiting_for_berth.has(fleet.id) or (not fleet.has_move and not fleet.moving):
+			occupancy[cell] = occupancy.get(cell, 0) + 1
+	return occupancy
+
+func _respects_hex_capacity(positions: Dictionary, reserve := false) -> bool:
+	for count in _hex_occupancy(positions, -1, reserve).values():
+		if count > CombatHex.FLEET_CAPACITY:
+			return false
+	return true
+
+func _allows_placement(fleets: Array[FleetState], displacement: Vector2) -> bool:
+	var positions := {}
+	for fleet in fleets:
+		positions[fleet.id] = fleet.pos + displacement
+	return _respects_hex_capacity(positions)
+
+func _movement_position(fleet: FleetState, from: Vector2, to: Vector2) -> Vector2:
+	var edge := Vector2.ONE * float(R.edge)
+	var candidate := to.clamp(edge, rs.world - edge)
+	var destination := CombatHex.cell(candidate)
+	var origin := _position_cell(from)
+	if fleet.has_move and fleet.route.is_empty() and destination == _position_cell(fleet.move_to) and destination != origin:
+		var occupancy := _hex_occupancy({}, fleet.id, true)
+		if occupancy.get(destination, 0) >= CombatHex.FLEET_CAPACITY:
+			if occupancy.get(origin, 0) < CombatHex.FLEET_CAPACITY:
+				_waiting_for_berth[fleet.id] = true
+			else:
+				_move_to_open_berth(fleet, from, true, occupancy)
+			return from
+	_waiting_for_berth.erase(fleet.id)
+	return candidate
+
+func _arrived_at_waypoint(fleet: FleetState, radius: float) -> bool:
+	if not super._arrived_at_waypoint(fleet, radius):
+		return false
+	if _deferred_berths.has(fleet.id):
+		return false
+	var destination := _position_cell(fleet.move_to)
+	return _position_cell(fleet.pos) == destination and (not fleet.route.is_empty()
+		or _hex_occupancy({}, fleet.id, true).get(destination, 0) < CombatHex.FLEET_CAPACITY)
+
+func _fleet_phase(timers: bool) -> void:
+	for fleet: FleetState in st.fleets:
+		if fleet.dead or not fleet.has_move:
+			_waiting_for_berth.erase(fleet.id)
+			_deferred_berths.erase(fleet.id)
+			continue
+		if morale and morale.forced(fleet):
+			_deferred_berths.erase(fleet.id)
+			continue
+		var current := _position_cell(fleet.pos)
+		if _deferred_berths.has(fleet.id):
+			var destination: Vector2 = _deferred_berths[fleet.id]
+			if _hex_occupancy({}, fleet.id, true).get(_position_cell(destination), 0) < CombatHex.FLEET_CAPACITY:
+				fleet.move_to = destination
+				_deferred_berths.erase(fleet.id)
+			elif _holds_at_waypoint(fleet):
+				_waiting_for_berth[fleet.id] = true
+		if fleet.route.is_empty() and current == _position_cell(fleet.move_to):
+			_move_to_open_berth(fleet, fleet.pos, true, _hex_occupancy({}, fleet.id, true))
+	super._fleet_phase(timers)
+
+func _holds_at_waypoint(fleet: FleetState) -> bool:
+	return _deferred_berths.has(fleet.id) and _position_cell(fleet.pos) == _position_cell(fleet.move_to) \
+		and fleet.pos.distance_to(fleet.move_to) < R.arrive_r
+
+func _on_motion_end(fleet: FleetState) -> void:
+	_move_to_open_berth(fleet, fleet.pos, false, _hex_occupancy({}, fleet.id, true))
+
+func _move_to_open_berth(fleet: FleetState, point: Vector2, retry_destination: bool, occupancy: Dictionary[Vector2i, int]) -> void:
+	if occupancy.get(_position_cell(point), 0) < CombatHex.FLEET_CAPACITY:
+		return
+	var holding := _nearest_open_hex(point, occupancy, true)
+	if not holding.is_finite():
+		return
+	_waiting_for_berth.erase(fleet.id)
+	if retry_destination:
+		if not _deferred_berths.has(fleet.id):
+			_deferred_berths[fleet.id] = fleet.move_to
+	fleet.has_move = true
+	fleet.move_to = holding
+
+func _spawn_reinf() -> void:
+	var occupancy := _hex_occupancy({}, -1, true)
+	var definitions: Array = []
+	for source: Dictionary in _reinf_def:
+		var point := Vector2(source.x, source.y)
+		if occupancy.get(_position_cell(point), 0) >= CombatHex.FLEET_CAPACITY:
+			point = _nearest_open_hex(point, occupancy)
+			if not point.is_finite():
+				return
+		var cell := _position_cell(point)
+		occupancy[cell] = occupancy.get(cell, 0) + 1
+		var definition := source.duplicate()
+		definition.x = point.x
+		definition.y = point.y
+		definitions.append(definition)
+	_spawn_reinforcement_roster(definitions)
+
+func _nearest_open_hex(point: Vector2, occupancy: Dictionary[Vector2i, int], reachable := false) -> Vector2:
+	var edge := Vector2.ONE * float(R.edge)
+	var bounds := Rect2(edge, rs.world - edge * 2.0)
+	var origin := _position_cell(point)
+	var limit := ceili(rs.world.length() / CombatHex.CELL_DISTANCE) * 2
+	for radius in range(1, limit + 1):
+		var cell := origin + CombatHex.Grid.NEIGHBORS[4] * radius
+		var nearest := Vector2.INF
+		var nearest_distance := INF
+		for direction: Vector2i in CombatHex.Grid.NEIGHBORS:
+			for i in radius:
+				var candidate := CombatHex.Grid.center(cell) * CombatHex.GRID_SCALE
+				var distance := candidate.distance_squared_to(point)
+				if distance < nearest_distance and bounds.has_point(candidate) and occupancy.get(cell, 0) < CombatHex.FLEET_CAPACITY:
+					if terrain == null or (terrain.next_waypoint(point, candidate).is_finite() if reachable else terrain.can_traverse(candidate, candidate)):
+						nearest = candidate
+						nearest_distance = distance
+				cell += direction
+		if nearest.is_finite():
+			return nearest
+	return Vector2.INF
 
 func _update_hex_engagement_distances(enabled: bool) -> void:
 	var hold: Dictionary = rs.rt("range_band_hold", {})
@@ -142,9 +276,24 @@ func _spawn(definition: Dictionary, side: int) -> FleetState:
 		fleet.heading = float(definition.sector_heading)
 	return fleet
 
+func _mark_direct_after_success(order: Dictionary) -> bool:
+	return super._mark_direct_after_success(order) or order.kind in ["stop", "face", "restore"]
+
 func apply(order: Dictionary) -> void:
 	var kind := str(order.kind)
 	var args: Dictionary = order.get("args", {})
+	var settling := {}
+	if kind in ["stop", "face", "restore"]:
+		var previous: Dictionary = args.get("orders", {})
+		for fleet: FleetState in _cmd_fleets(order):
+			if morale and morale.forced(fleet):
+				continue
+			var restored = previous.get(fleet.id, previous.get(str(fleet.id)))
+			if kind != "restore" or (restored != null and not bool(restored[0])):
+				settling[fleet.id] = fleet.pos
+		if not settling.is_empty() and not _respects_hex_capacity(settling, true):
+			_reject(null, "hex_capacity", int(order.side))
+			return
 	if kind == "counter_launch" and int(order.side) == 0:
 		var fleets := _cmd_fleets(order)
 		_reject(_lead(fleets) if not fleets.is_empty() else null, "unknown_command", 0)
@@ -162,6 +311,13 @@ func apply(order: Dictionary) -> void:
 	for i in range(event_start, _events.size()):
 		if _events[i].kind == "rejected":
 			return
+	for fleet: FleetState in _cmd_fleets(order):
+		if kind in ["move", "face", "attack", "stop", "restore", "ai_move", "retreat", "charge", "rally", "place"]:
+			_deferred_berths.erase(fleet.id)
+		if settling.has(fleet.id):
+			fleet.moving = false
+		elif kind == "attack":
+			_move_to_open_berth(fleet, fleet.pos, false, _hex_occupancy({}, fleet.id, true))
 	if order.side == 0:
 		for fleet: FleetState in _cmd_fleets(order):
 			if kind in ["move", "face"] and args.has("facing_deg") and fleet.face_set:
@@ -206,6 +362,8 @@ func _place_sector_moves(order: Dictionary, offsets: Dictionary) -> void:
 func _bundle_layout(fleets: Array, formation: String) -> void:
 	if _sector_formation_args.get("keep_group_route", false):
 		return
+	for fleet: FleetState in fleets:
+		_deferred_berths.erase(fleet.id)
 	super._bundle_layout(fleets, formation)
 	var offsets: Dictionary = _sector_formation_args.get("fleet_offsets", {})
 	if offsets.is_empty():

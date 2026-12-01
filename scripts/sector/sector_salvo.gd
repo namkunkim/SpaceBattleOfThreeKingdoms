@@ -115,7 +115,8 @@ func qualifying(fleet: FleetState, category: String, target: FleetState, cap := 
 	if not sim.get("sector_hex_ranges") or not CombatHex.WEAPON_CELLS.has(category):
 		return super.qualifying(fleet, category, target, cap)
 	var aim := _aim(fleet, target)
-	if CombatHex.distance(fleet.pos, aim) > CombatHex.WEAPON_CELLS[category]:
+	var reach: int = CombatHex.WEAPON_CELLS[category]
+	if CombatHex.distance(fleet.pos, target.pos) > reach or CombatHex.distance(fleet.pos, aim) > reach:
 		return []
 	var offset := aim - fleet.pos
 	var angle := rad_to_deg(absf(BattleRules.ang_diff(fleet.heading, offset.angle())))

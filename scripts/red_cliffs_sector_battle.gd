@@ -12,7 +12,6 @@ const SectorSim := preload("res://scripts/sector/sector_battle_sim.gd")
 var sector_controls: Control
 var sector_overlay: Node2D
 var sector_groups: Dictionary[int, Dictionary] = {}
-var sector_hex_enabled := true
 var sector_hex_lines_enabled := true
 var _synchronizing_sector_group := false
 
@@ -100,19 +99,13 @@ func _publish_game(candidate: Dictionary, candidate_org: Dictionary) -> void:
 	_update_sector_hex_mode()
 
 func sector_hex_active() -> bool:
-	return rig.overview and sector_hex_enabled
+	return rig.overview
 
 func sector_hex_lines_visible() -> bool:
 	return sector_hex_active() and sector_hex_lines_enabled
 
 func set_sector_hex_lines(enabled: bool) -> void:
 	sector_hex_lines_enabled = enabled
-
-func toggle_sector_hex() -> void:
-	if not rig.overview:
-		return
-	sector_hex_enabled = not sector_hex_enabled
-	_update_sector_hex_mode()
 
 func _update_sector_hex_mode() -> void:
 	var enabled := sector_hex_active()
@@ -154,6 +147,9 @@ func issue_fighter_once(ids: Array, target: int) -> void:
 	refresh_panel()
 
 func _map_fleets_at(point: Vector2) -> Array:
+	var hud_fleet = sector_overlay.hud_fleet_at(point)
+	if hud_fleet != null:
+		return [hud_fleet]
 	var hits: Array = []
 	for f in fleets:
 		if f.dead or f.contact == "lost" or camera.is_position_behind(w3(f.pos)):

@@ -6,7 +6,7 @@ const CENTRAL_SYSTEM := Vector2(72.0, -42.0)
 const GAS_COLORS := [Color("#627ba3"), Color("#876686"), Color("#508e87"), Color("#927056")]
 const MAP_SEED := 683210
 const NAVIGATION_GRID := Vector2i(128, 84)
-const NAVIGATION_DENSITY := 0.72
+const NAVIGATION_DENSITY := 0.106
 
 static var _navigation := {}
 
@@ -78,17 +78,20 @@ func _configure_density() -> void:
 
 func _stone_density(point: Vector2) -> float:
 	var edge_density := smoothstep(5.0, 130.0, -lane_clearance(point))
-	return pow(density(point + Vector2(144.0, -73.0)), 2.0) * edge_density * stone_banding(point)
+	return pow(density(point + Vector2(144.0, -73.0)), 1.65) * edge_density * stone_banding(point)
 
 func _gas_edge_density(point: Vector2, boundary: float) -> float:
 	var ragged_edge := 42.0 + smoothstep(-0.28, 0.42, coverage.get_noise_2dv(point + Vector2(925.0, 0.0))) * 270.0
 	return smoothstep(15.0, ragged_edge, boundary)
 
+func _gas_density(point: Vector2, boundary: float, cloud: float) -> float:
+	return pow(cloud, 1.65) * _gas_edge_density(point, boundary)
+
 func _navigation_density(point: Vector2) -> float:
 	var boundary := -lane_clearance(point)
 	if boundary < 110.0:
 		return 0.0
-	var gas_density := pow(density(point), 2.05) * _gas_edge_density(point, boundary)
+	var gas_density := _gas_density(point, boundary, density(point))
 	return maxf(_stone_density(point), gas_density)
 
 static func navigation_field() -> Dictionary:
@@ -114,7 +117,7 @@ func _build_navigation_field() -> Dictionary:
 		var area := 0.0
 		for i in polygon.size():
 			area += polygon[i].cross(polygon[(i + 1) % polygon.size()])
-		if absf(area) * 0.5 < 18.0:
+		if absf(area) * 0.5 < 14.0:
 			continue
 		var vertices := []
 		for point in polygon:
@@ -133,7 +136,7 @@ func generate_map() -> void:
 	_configure_density()
 	for i in 2300:
 		stars.append(random_point())
-	for i in 19000:
+	for i in 21000:
 		var p := random_point()
 		if lane_clearance(p) >= -5.0 or random.randf() > _stone_density(p):
 			continue
@@ -205,8 +208,9 @@ func build_gas() -> void:
 			var thread := smoothstep(0.01, 0.61, grain) * smoothstep(0.29, 0.78, cloud)
 			var filament := 0.5 + strands.get_noise_2dv(p * 2.0) * 0.5
 			var vacancy := smoothstep(-0.43, 0.24, coverage.get_noise_2dv(p * 0.43 + Vector2(760.0, -360.0)))
-			var alpha := pow(cloud, 2.05) * (0.11 + filament * 0.30 + thread * 0.29) * lerpf(0.32, 1.0, vacancy)
-			alpha *= _gas_edge_density(p, boundary)
+			var gas_density := _gas_density(p, boundary, cloud)
+			var haze := smoothstep(0.075, 0.31, gas_density) * 0.22
+			var alpha := minf(1.0, (gas_density * (0.16 + filament * 0.34 + thread * 0.34) + haze) * lerpf(0.42, 1.0, vacancy))
 			var temperature := smoothstep(-0.49, 0.48, coverage.get_noise_2dv(p * 0.58 + Vector2(2250, -740)))
 			var tint := Color("#475d78").lerp(Color("#79695f"), temperature)
 			tint = tint.lightened(thread * 0.14)

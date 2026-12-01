@@ -504,16 +504,10 @@ func _build_sys() -> void:
 func _draw_objectives(c: Control) -> void:
 	UiDraw.text(c, Vector2(18, 26), "작 전 목 표", "eyebrow", 11, UiTheme.GOLD)
 	var pf = battle.flag(0)
-	var total := 0
-	var down := 0
-	for f in battle.fleets:
-		if f.side == 1:
-			total += 1
-			if f.dead:
-				down += 1
+	var enemy_status := _enemy_objective_status()
 	var rows := [
 		[true, "기함 유비 생존", "유지 중" if pf else "실패", UiTheme.LIFE if pf else UiTheme.FOE],
-		[false, "조조군 격파  %d / %d" % [down, total], "진행" if down < total else "완료", UiTheme.WARN if down < total else UiTheme.LIFE],
+		[false, "조조군 격파", enemy_status[0], enemy_status[1]],
 		[false, "별동대 대응", "경보" if battle.G.reinf else "대기", UiTheme.FOE if battle.G.reinf else UiTheme.INK_3],
 	]
 	var y := 50.0
@@ -524,6 +518,17 @@ func _draw_objectives(c: Control) -> void:
 		UiDraw.text(c, Vector2(36, y), r[1], "regular", 12, UiTheme.INK_2)
 		UiDraw.text(c, Vector2(c.size.x - 16, y), r[2], "medium", 11, r[3], HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
 		y += 22.0
+
+func _enemy_objective_status() -> Array:
+	var outcome: Dictionary = battle.vm.outcome
+	if outcome.get("over", false):
+		if outcome.get("win", false) and not outcome.get("limited", false):
+			return ["완료", UiTheme.LIFE]
+		return ["미달성", UiTheme.INK_3]
+	for fleet in battle.fleets:
+		if fleet.side == 1 and fleet.contact != "lost" and not fleet.dead:
+			return ["진행", UiTheme.WARN]
+	return ["적 미확인", UiTheme.INK_3]
 
 # ------------------------------------------------------------ 교신 기록
 func _build_log() -> void:
@@ -566,10 +571,15 @@ func add_log_entry(kind: String, text: String, fleet_id: int) -> void:
 	item.position.x = -20
 	var tw := item.create_tween().set_ignore_time_scale()
 	tw.tween_property(item, "modulate:a", 1.0, 0.3)
-	log_items.append({"node": item, "age": 0.0})
+	log_items.append({"node": item, "age": 0.0, "kind": kind})
 	while log_items.size() > 3:
-		var old = log_items.pop_front()
-		old.node.queue_free()
+		var index := log_items.find_custom(func(entry): return entry.kind != "foe")
+		if index == -1:
+			index = 0
+		var node: Control = log_items[index].node
+		log_items.remove_at(index)
+		log_box.remove_child(node)
+		node.queue_free()
 
 func _age_log(dt: float) -> void:
 	var keep := []

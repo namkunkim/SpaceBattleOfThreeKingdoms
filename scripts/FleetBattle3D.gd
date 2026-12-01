@@ -51,6 +51,7 @@ const REJECT := {
 	"missile_charges": "미사일 남은 횟수가 없습니다. 보급함 영역에서 정지해 보급하세요", "fighter_charges": "함재기 남은 횟수가 없습니다. 보급함 영역에서 정지해 보급하세요",
 	"missile_none": "미사일을 쏠 포격함이 없습니다", "fighter_none": "강습모함이 없어 함재기를 쓸 수 없습니다",
 	"hold_distance": "교전 거리 유지: 돌격·강습 특기 발동 중에만 근접할 수 있습니다",
+	"hex_capacity": "이 위치에는 아군·적군을 합쳐 두 함대까지만 머물 수 있습니다",
 	"charge_none": "강습모함이 없어 돌격할 수 없습니다",
 	"no_selection": "먼저 아군 함대를 선택하세요",
 	"supply_none": "보급함이 있는 함대가 아닙니다", "supply_target": "보급 대상으로 지정할 수 없는 함대입니다",
@@ -664,6 +665,7 @@ func _pump() -> void:
 var _had_move := {}
 var _last_dest := {}
 func _note_arrivals() -> void:
+	var arrivals := PackedStringArray()
 	for f in fleets:
 		if f.side != 0 or f.dead:
 			continue
@@ -672,7 +674,11 @@ func _note_arrivals() -> void:
 		if f.has_move:
 			_last_dest[f.id] = f.move_to
 		elif was and not placing and f.target == null and f.pos.distance_to(_last_dest.get(f.id, Vector2(1e9, 1e9))) < 40.0:
-			add_log("%s 함대 이동 완료" % f.fname, "", f)
+			arrivals.append(f.fname)
+	if arrivals.size() == 1:
+		add_log("%s 함대 이동 완료" % arrivals[0], "arrival", null)
+	elif arrivals.size() > 1:
+		add_log("%s 외 %d개 함대 이동 완료" % [arrivals[0], arrivals.size() - 1], "arrival", null)
 
 # 플레이어 명령(input/ 이 만든 사전)을 코어에 넘긴다. 즉시 적용되고 명령 기록에 남는다.
 func issue(cmd: Dictionary) -> void:
@@ -871,6 +877,13 @@ func _on_event(e: Dictionary) -> void:
 						src.speech_t = 2.4
 				else:
 					add_log("%s 함대가 궤멸되었습니다" % f.fname, "foe", f)
+				refresh_panel()
+		"surrender":
+			if f and f.side == 0:
+				selected.erase(f)
+				if inspect == f:
+					inspect = null
+				add_log("%s 함대가 항복했습니다" % f.fname, "foe", f)
 				refresh_panel()
 		"battle_end":
 			end_game(vm.outcome.win, END_TEXT.get(e.value, ""))
