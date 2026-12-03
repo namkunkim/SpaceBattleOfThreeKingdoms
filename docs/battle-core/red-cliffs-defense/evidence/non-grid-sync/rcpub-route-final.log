@@ -1,0 +1,233 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+SECTOR_PASS home shows Red Cliffs Defense, Red Cliffs 3D, and Settings
+[TRACE] battle_traces/battle-2026-12-03T09-19-42-19764-4302741.jsonl
+SECTOR_PASS mouse click opens sector scene
+[TRACE] battle_traces/battle-2026-12-03T09-19-51-19764-12866111.jsonl
+SECTOR_PASS main roster and commanders match
+SECTOR_PASS damage and ship stats match the standard battle
+SECTOR_PASS only the sector edition uses the shorter visual and scouting ranges
+SECTOR_PASS only the sector edition uses the shorter artillery range
+SECTOR_PASS sector doubles both dimensions of the original battlefield
+SECTOR_PASS all initial fleets are inside the clear cross lanes
+SECTOR_PASS density blockers leave both visible cross lanes open
+SECTOR_PASS navigation blockers cover approximately 60 percent of the map
+SECTOR_PASS 3D mesh follows every movement blocker edge in world coordinates
+SECTOR_PASS three formerly blocked destinations in the recording now have clear direct routes
+SECTOR_PASS every opposing opening pair starts outside its loaded weapon range
+SECTOR_PASS same seed and flagship-loss fixture settle identically
+SECTOR_PASS direct map move closes past the eighteen-unit AI engagement distance
+SECTOR_PASS delegated movement still respects the engagement distance
+SECTOR_PASS short drag reaches the destination recorded in the live trace
+SECTOR_PASS short drag preserves the ordered heading with an enemy nearby
+SECTOR_PASS a new move without facing clears the prior direction lock
+SECTOR_PASS sector weapon roles retain the configured rail, laser, missile and fighter balance
+SECTOR_PASS sector AI closes to eighteen units for continuous combat
+SECTOR_PASS only reciprocal same-tick sorties cancel, with surviving strength dealing proportional damage
+SECTOR_PASS equal reciprocal sorties deal zero hull damage
+SECTOR_PASS mutual sorties from separate ticks resolve independently
+SECTOR_PASS contact evaluation confirms a target exactly at ordinary detection range
+SECTOR_PASS beyond detection range the estimated contact keeps its last observed point
+SECTOR_PASS lost contacts cannot be targeted
+SECTOR_PASS expired contacts are removed
+SECTOR_PASS scenario has an eligible fighter source
+SECTOR_PASS scenario has an eligible fighter source
+SECTOR_PASS the same estimated fighter target produces the same public acceptance and readiness at real distances 23 and 25
+SECTOR_PASS fighter resolution fires and spends a charge only for the real target inside range
+SECTOR_PASS scenario has an eligible missile source
+SECTOR_PASS scenario has an eligible missile source
+SECTOR_PASS the same estimated missile target produces the same public acceptance and readiness at real distances 23 and 25
+SECTOR_PASS missile resolution fires and spends a charge only for the real target inside range
+SECTOR_PASS FRM-06 moves 36 units in one battle second
+SECTOR_PASS FRM-05 moves 24 units in one battle second
+SECTOR_PASS FRM-01 moves 24 units in one battle second
+SECTOR_PASS FRM-02 moves 24 units in one battle second
+SECTOR_PASS FRM-03 moves 12 units in one battle second
+SECTOR_PASS mixed formation group moves at the slowest formation's speed
+SECTOR_PASS opening positions respect the two-fleet berth capacity
+SECTOR_PASS nearby stationary fleets from opposite sides share two berths
+SECTOR_PASS overlap around the middle berth blocks the third fleet even when both ends are separate
+SECTOR_PASS the berth includes the twelve-unit boundary and excludes points just beyond it
+SECTOR_PASS placement at a full mixed-side berth is rejected
+SECTOR_PASS a full berth rejects the whole group stop and preserves movement and delegated control
+SECTOR_PASS an intermediate waypoint may pass through a full berth
+SECTOR_PASS displaced fleets hold valid nearby berths while retaining their original destination
+SECTOR_PASS group formation change preserves a waiting order when it keeps the route
+SECTOR_PASS the oldest waiting request claims the next slot before a lower fleet ID
+SECTOR_PASS the reserved fleet reaches the exact requested point and the next fleet stays queued
+SECTOR_PASS same-tick group and individual arrivals use the lowest fleet ID and reserve the entire group
+SECTOR_PASS an older individual request blocks the whole later group without changing its destination
+SECTOR_PASS a group cannot partially reserve a berth while another member is en route to a full destination
+SECTOR_PASS one available berth cannot partially spawn a two-fleet reinforcement
+SECTOR_PASS a reinforcement retry spawns the complete roster once with a nearby open berth
+SECTOR_PASS terrain fixture leaves only an off-angle open pocket
+SECTOR_PASS reinforcements can find a navigable pocket between fixed radial samples
+SECTOR_PASS 2D starts with direct navigation
+SECTOR_PASS sector opening never reports an empty enemy roster as defeated
+SECTOR_PASS enemy objective reflects only public contacts during battle
+SECTOR_PASS only a full victory completes the enemy defeat objective
+SECTOR_PASS simultaneous fleet arrivals use one communication row
+SECTOR_PASS a fleet surrender warning survives a burst of movement messages
+SECTOR_PASS fleet label finds a free row when the left and upper routes are blocked
+SECTOR_PASS overlapping fleets behind the right HUD get distinct nearby labels
+SECTOR_PASS fleet behind the right HUD can be found and clicked without moving its marker
+SECTOR_PASS 2D fleet focus fits between the top controls and commander panel
+SECTOR_PASS compact enemy labels group neighboring contacts and retain separated contacts
+SECTOR_PASS fleet card retains the public surrender state after loss
+SECTOR_PASS fleet label disappears after the marker returns to the visible map
+SECTOR_PASS sector minimap plots fleets and handles clicks in the background map coordinates
+SECTOR_PASS weapon boundaries check actual and estimated aim coordinates without changing the public contact
+SECTOR_PASS weapon and detection boundaries stay fixed through 2D zoom
+SECTOR_PASS 2D markers center on fleet coordinates and retain their world width
+SECTOR_PASS 2D fleet markers add representative hulls at closer zoom
+SECTOR_PASS 2D has a clear free-space move target
+SECTOR_PASS right click uses the same continuous point for the order, marker and destination
+SECTOR_PASS 2D rejects a destination outside the navigable field
+SECTOR_PASS navigation contains a blocked destination
+SECTOR_PASS blocked terrain preserves the existing route
+SECTOR_PASS 3D preserves the move, route and continuous combat boundaries
+SECTOR_PASS 3D replaces the live 2D map with terrain
+SECTOR_PASS zoomed 2D map draws at the live scale on the canvas
+SECTOR_PASS returning to 2D preserves continuous combat boundaries and the route
+SECTOR_PASS F8 leaves 2D and direct navigation active
+SECTOR_PASS 2D sector renders above main battle
+SECTOR_PASS 2D draws blockers through the map overlay
+SECTOR_PASS only the three strategic systems and three facilities share the sector layout
+SECTOR_PASS same strategic position in 2D and 3D for SYS 02
+SECTOR_PASS shared sphere and orbit scale for SYS 02
+SECTOR_PASS system orbit footprints are separated for SYS 02
+SECTOR_PASS each defensive orbit uses six dedicated ODS-600 models on shared positions: SYS 02
+SECTOR_PASS same strategic position in 2D and 3D for SYS 03
+SECTOR_PASS shared sphere and orbit scale for SYS 03
+SECTOR_PASS system orbit footprints are separated for SYS 03
+SECTOR_PASS each defensive orbit uses six dedicated ODS-600 models on shared positions: SYS 03
+SECTOR_PASS same strategic position in 2D and 3D for SYS 05
+SECTOR_PASS shared sphere and orbit scale for SYS 05
+SECTOR_PASS system orbit footprints are separated for SYS 05
+SECTOR_PASS each defensive orbit uses six dedicated ODS-600 models on shared positions: SYS 05
+SECTOR_PASS facility is shared by both views and accessible from a clear lane: Fortress
+SECTOR_PASS facility instantiates its final POC model: Fortress
+SECTOR_PASS facility is shared by both views and accessible from a clear lane: RelayCity
+SECTOR_PASS facility instantiates its final POC model: RelayCity
+SECTOR_PASS facility is shared by both views and accessible from a clear lane: RelayOutpost
+SECTOR_PASS facility instantiates its final POC model: RelayOutpost
+SECTOR_PASS the outpost uses the dedicated SRP while the city keeps its own model
+SECTOR_PASS the dedicated outpost preserves a plane diameter half that of the relay city
+SECTOR_PASS all six-fleet formations can approach SYS 02 on direct coordinates
+SECTOR_PASS all six-fleet formations can approach SYS 03 on direct coordinates
+SECTOR_PASS all six-fleet formations can approach SYS 05 on direct coordinates
+SECTOR_PASS all six-fleet formations can approach Fortress on direct coordinates
+SECTOR_PASS all six-fleet formations can approach RelayCity on direct coordinates
+SECTOR_PASS all six-fleet formations can approach RelayOutpost on direct coordinates
+SECTOR_PASS the fortress has room to deploy on the inner side of the northern choke point
+SECTOR_PASS visible defense satellite volley does not need a source fleet
+SECTOR_PASS satellite shot originates at the modeled orbit
+SECTOR_PASS lost target suppresses new and in-flight satellite beams
+SECTOR_PASS fog-redacted targets receive no precise satellite beam
+SECTOR_PASS maximum zoom-out fills all four viewport edges
+SECTOR_PASS maximum zoom-out fits the expanded battlefield at half the original pixel scale
+SECTOR_PASS panning at maximum zoom-out keeps the viewport filled
+SECTOR_PASS map selection updates battle selection
+SECTOR_PASS panel source resolves main commander
+SECTOR_PASS right click opens fleet context without issuing an attack
+SECTOR_PASS Escape closes context and clears selection
+SECTOR_PASS 2D overlap opens separate POC fleet choices
+SECTOR_PASS spread candidate selects the right fleet
+SECTOR_PASS right click opens choices for overlapping fleets
+SECTOR_PASS right click choice opens the selected fleet context
+SECTOR_PASS box selects both overlapping friendly fleets
+SECTOR_PASS 3D overlap selects one nearby fleet and shows its commander in the panel
+SECTOR_PASS shift adds another fleet
+SECTOR_PASS numbered group assignment and recall remain available
+SECTOR_PASS loose selection has a free-space destination
+SECTOR_PASS loose formation anchors the last POC selection and preserves offsets
+SECTOR_PASS map group creation uses the main group
+SECTOR_PASS one stored group member selects the complete POC group
+SECTOR_PASS the 3D edition offers exactly the five confirmed formations in order
+SECTOR_PASS all initial fleets use the approved formations
+SECTOR_PASS other formations are rejected at the battle authority
+SECTOR_PASS battle guide also lists only five formations
+SECTOR_PASS main formation panel enables a group formation
+SECTOR_PASS one formation order applies both POC group slots without duplicating the command
+SECTOR_PASS group facing control has a map point
+[ORDER] face deg=-33.2 n=2
+SECTOR_PASS separate facing order stores the group heading
+SECTOR_PASS group has a common reachable destination
+SECTOR_PASS map issues one main move and preserves POC group slots and facing
+SECTOR_PASS view transition preserves group and active destinations
+SECTOR_PASS POC group gather control is available
+SECTOR_PASS group gather waits for a map destination
+SECTOR_PASS group gather submits one move for both members
+SECTOR_PASS map group can be released
+SECTOR_PASS reassigning the same members retains the sector group
+SECTOR_PASS overwriting a group number drops the old formation and heading
+SECTOR_PASS main lower fleet card selects the same map fleet
+SECTOR_PASS wheel over lower panel leaves map camera and orders alone
+SECTOR_PASS reachable ground target is visible
+SECTOR_PASS right click issues one move to the clicked world coordinate
+SECTOR_PASS main lower undo panel appears
+SECTOR_PASS lower undo panel restores the previous map route
+SECTOR_PASS right drag ignores movement under eight pixels
+SECTOR_PASS eight pixels starts the direction preview
+SECTOR_PASS right drag shows direction preview
+SECTOR_PASS one move-and-face order reaches main
+SECTOR_PASS Escape clears map selection and preserves its running move
+SECTOR_PASS 3D switch retains selection
+SECTOR_PASS camera zoom and the 3D switch preserve the same blocker geometry
+SECTOR_PASS 3D zoom loads the worktree hulls
+SECTOR_PASS 3D hull slots and live visuals follow the actual fleet count
+SECTOR_PASS displayed hulls match POC length relative to the map
+SECTOR_PASS sector formation FRM-06 tightens horizontal slots and preserves vertical spacing
+SECTOR_PASS sector formation FRM-05 tightens horizontal slots and preserves vertical spacing
+SECTOR_PASS sector formation FRM-01 tightens horizontal slots and preserves vertical spacing
+SECTOR_PASS sector formation FRM-03 tightens horizontal slots and preserves vertical spacing
+SECTOR_PASS sector formation FRM-02 tightens horizontal slots and preserves vertical spacing
+SECTOR_PASS Ctrl drag orbits the 3D map
+SECTOR_PASS C resets orbit without issuing a combat order
+SECTOR_PASS 1 displays the map overview with compact markers
+SECTOR_PASS 2 displays intermediate map with progressive hull thumbnails
+SECTOR_PASS 3 blends the overview and 3D camera
+SECTOR_PASS 3 focuses the selected fleet in 3D
+SECTOR_PASS 4 approaches the selected fleet without affecting orders
+SECTOR_PASS minus zooms out across the 3D-to-2D threshold
+SECTOR_PASS plus zooms in across the 2D-to-3D threshold
+SECTOR_PASS wheel zoom crosses into 3D around the pointer
+SECTOR_PASS middle mouse drags the sector camera
+SECTOR_PASS recording controls are available in the battle
+SECTOR_PASS scenario has carrier and opposition
+SECTOR_PASS strong sensors and formation width cannot detect past the sector range
+SECTOR_PASS visible coordinates beyond weapon range cannot trigger attacks
+FPS 44.0 ships 501 state play speed 1
+SECTOR_PASS weapon tab exposes no repeat/counter mode
+SECTOR_PASS POC normal attack control is available
+SECTOR_PASS attack target waits for POC confirmation
+SECTOR_PASS normal attack cancel issues no order
+SECTOR_PASS one confirmed attack uses the main target command
+SECTOR_PASS fighter shortcut opens target selection
+SECTOR_PASS friendly target is rejected without spending the order
+SECTOR_PASS cancel issues no fighter order
+SECTOR_PASS one explicit fighter order reaches main
+SECTOR_PASS one authoritative fighter salvo hits the designated contact
+SECTOR_PASS battle pump delivers one fighter pass to the active map
+SECTOR_PASS switching mid-flight keeps one advancing fighter event
+SECTOR_PASS fighter presentation ends after the single pass
+SECTOR_PASS no fighter repeat on subsequent tick
+SECTOR_PASS no fighter repeat on subsequent tick
+SECTOR_PASS no fighter repeat on subsequent tick
+SECTOR_PASS ready or counter state cannot launch player fighters without an explicit order
+SECTOR_PASS player cannot enable an automatic fighter order in this edition
+SECTOR_PASS main emits conventional fire in the same scenario
+SECTOR_PASS normal volley follows the lower panel slow-motion factor
+SECTOR_PASS pause freezes the volley without clearing it
+SECTOR_PASS high speed preserves the normal volley impact
+SECTOR_PASS worktree 3D fire renders the main event
+SECTOR_PASS normal volley uses distinct ship bows
+SECTOR_PASS shot follows the moving target hull through the view switch
+SECTOR_PASS main deck returns to home
+SECTOR_PASS returning home restores the three home actions
+SECTOR_PASS Settings still opens from home
+SECTOR_PASS closing Settings restores the three home actions
+[TRACE] battle_traces/battle-2026-12-03T09-19-55-19764-17343752.jsonl
+SECTOR_PASS home re-entry starts a fresh battle
+SECTOR_PASS main settlement reaches the product result screen
+SECTOR_PASS battle audio and scene release

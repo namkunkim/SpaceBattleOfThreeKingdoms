@@ -148,8 +148,7 @@ func _key(e: InputEventKey) -> void:
 	if host.G.state != "play":
 		return
 	if e.keycode == KEY_F8:
-		if host.has_method("toggle_sector_hex"):
-			host.toggle_sector_hex()
+		if host.uses_sector_map():
 			get_viewport().set_input_as_handled()
 			return
 		if host.sim.hex_combat:

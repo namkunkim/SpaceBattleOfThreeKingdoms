@@ -1,0 +1,124 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PRODUCT_PASS entry menu is available
+[TRACE] battle_traces/battle-2026-12-02T01-19-02-32368-3166101.jsonl
+PRODUCT_PASS menu opens the new product scene
+DEFENSE PLAY evacuate DIFFICULTY 상급 SEED 3092806470 FIELD (1700.0, 1150.0)
+PRODUCT_PASS sector operation starts at its normal scene
+PRODUCT_PASS opening order authority RC-LIU-SQ-01
+PRODUCT_PASS clear opening spawn RC-LIU-SQ-01
+PRODUCT_PASS opening order authority RC-LIU-SQ-02
+PRODUCT_PASS clear opening spawn RC-LIU-SQ-02
+PRODUCT_PASS opening order authority RC-LIU-SQ-03
+PRODUCT_PASS clear opening spawn RC-LIU-SQ-03
+PRODUCT_PASS opening order authority RC-SUN-SQ-01
+PRODUCT_PASS clear opening spawn RC-SUN-SQ-01
+PRODUCT_PASS opening order authority RC-SUN-SQ-02
+PRODUCT_PASS clear opening spawn RC-SUN-SQ-02
+PRODUCT_PASS opening order authority RC-SUN-SQ-03
+PRODUCT_PASS clear opening spawn RC-SUN-SQ-03
+PRODUCT_PASS three defending fleets are directly commanded
+PRODUCT_PASS Liu Qi commands the fortress garrison
+PRODUCT_PASS existing product officers and hull counts preserved RC-SUN-SQ-01
+PRODUCT_PASS existing product officers and hull counts preserved RC-SUN-SQ-02
+PRODUCT_PASS existing product officers and hull counts preserved RC-SUN-SQ-03
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-01
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-02
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-03
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-04
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-05
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-06
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-07
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-08
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-09
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-10
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-11
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-12
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-13
+PRODUCT_PASS existing product officers and hull counts preserved RC-CAO-SQ-14
+PRODUCT_PASS all original Wei formations in the default advanced profile
+PRODUCT_PASS clear north entry RC-CAO-SQ-01
+ROSTER RC-CAO-SQ-01 CHR-0034 ships=68.0 wait_s=180.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-02
+ROSTER RC-CAO-SQ-02 CHR-0016 ships=67.0 wait_s=0.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-03
+ROSTER RC-CAO-SQ-03 CHR-0044 ships=64.0 wait_s=180.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-04
+ROSTER RC-CAO-SQ-04 CHR-0017 ships=64.0 wait_s=0.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-05
+ROSTER RC-CAO-SQ-05 CHR-0028 ships=65.0 wait_s=180.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-06
+ROSTER RC-CAO-SQ-06 CHR-0033 ships=62.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-07
+ROSTER RC-CAO-SQ-07 CHR-0043 ships=61.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-08
+ROSTER RC-CAO-SQ-08 CHR-0029 ships=60.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-09
+ROSTER RC-CAO-SQ-09 CHR-0035 ships=59.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-10
+ROSTER RC-CAO-SQ-10 CHR-0012 ships=58.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-11
+ROSTER RC-CAO-SQ-11 CHR-0010 ships=56.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-12
+ROSTER RC-CAO-SQ-12 CHR-0046 ships=56.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-13
+ROSTER RC-CAO-SQ-13 CHR-0025 ships=57.0 wait_s=360.0
+PRODUCT_PASS clear north entry RC-CAO-SQ-14
+ROSTER RC-CAO-SQ-14 CHR-0037 ships=55.0 wait_s=360.0
+PRODUCT_PASS Liu Bei and Guan Yu start together on separate positions
+PRODUCT_PASS can move RC-LIU-SQ-01
+PRODUCT_PASS product move order applied RC-LIU-SQ-01
+ORDER RC-LIU-SQ-01 region=(400.0, 104.0) target=(956.25, 603.4762)
+PRODUCT_PASS can move RC-LIU-SQ-02
+PRODUCT_PASS product move order applied RC-LIU-SQ-02
+ORDER RC-LIU-SQ-02 region=(-1150.0, -15.0) target=(544.5313, 570.8929)
+PRODUCT_PASS can move RC-LIU-SQ-03
+PRODUCT_PASS product move order applied RC-LIU-SQ-03
+ORDER RC-LIU-SQ-03 region=(-860.0, -130.0) target=(621.5625, 539.4047)
+CLOCK 0.0 hp=1000 supply=1 screened=false wei_in_range=0 nearest=350.067779541016 live_allied=6 live_wei=14
+PRODUCT_PASS command choice visibly pauses the battle
+CONTACT 28.0 choice=ai
+PRODUCT_PASS choice resumes the same battle
+PRODUCT_PASS chosen Wu mode applies to RC-SUN-SQ-01
+PRODUCT_PASS chosen Wu mode applies to RC-SUN-SQ-02
+PRODUCT_PASS chosen Wu mode applies to RC-SUN-SQ-03
+PRODUCT_PASS can move RC-LIU-SQ-01
+PRODUCT_PASS product move order applied RC-LIU-SQ-01
+ORDER RC-LIU-SQ-01 region=(-1050.0, -115.0) target=(571.0938, 543.5119)
+CLOCK 30.0 hp=1000 supply=1 screened=false wei_in_range=0 nearest=167.02880859375 live_allied=6 live_wei=14
+SUPPLY 30.5 inventory=2
+FIRST_SIEGE 45.5 HP 900
+FPS 2.0 ships 411 state play speed 4
+CLOCK 60.0 hp=700 supply=2 screened=false wei_in_range=2 nearest=46.0579071044922 live_allied=6 live_wei=14
+SUPPLY 60.5 inventory=3
+CLOCK 90.0 hp=250 supply=3 screened=false wei_in_range=2 nearest=50.002872467041 live_allied=6 live_wei=14
+FPS 2.0 ships 411 state play speed 4
+CLOCK 120.0 hp=100 supply=3 screened=false wei_in_range=2 nearest=233.701889038086 live_allied=6 live_wei=14
+CLOCK 150.0 hp=100 supply=3 screened=false wei_in_range=2 nearest=-1.0 live_allied=6 live_wei=12
+FPS 2.0 ships 411 state play speed 4
+CLOCK 180.0 hp=100 supply=3 screened=false wei_in_range=2 nearest=382.703430175781 live_allied=6 live_wei=12
+CLOCK 210.0 hp=100 supply=3 screened=false wei_in_range=2 nearest=191.361328125 live_allied=6 live_wei=12
+OCCUPATION 231.5 progress=1.4 contested=false
+OCCUPATION 232.5 progress=2.4 contested=false
+OCCUPATION 233.5 progress=3.4 contested=false
+OCCUPATION 234.5 progress=4.4 contested=false
+OCCUPATION 235.5 progress=5.4 contested=false
+FPS 2.0 ships 411 state play speed 4
+OCCUPATION 236.5 progress=6.4 contested=false
+OCCUPATION 237.5 progress=7.4 contested=false
+OCCUPATION 238.5 progress=8.4 contested=false
+OCCUPATION 239.5 progress=9.4 contested=false
+CLOCK 240.0 hp=0 supply=3 screened=false wei_in_range=5 nearest=46.0303649902344 live_allied=6 live_wei=12
+OCCUPATION 240.5 progress=10.4 contested=false
+OCCUPATION 241.5 progress=11.4 contested=false
+OCCUPATION 242.5 progress=12.4 contested=false
+OCCUPATION 243.5 progress=13.4 contested=false
+OCCUPATION 244.5 progress=14.4 contested=false
+OCCUPATION 245.5 progress=15.4 contested=false
+OCCUPATION 246.5 progress=16.4 contested=false
+OCCUPATION 247.5 progress=17.4 contested=false
+OCCUPATION 248.5 progress=18.4 contested=false
+OCCUPATION 249.5 progress=19.4 contested=false
+PRODUCT_PASS actual combat reaches an operation conclusion
+FINAL evacuate time=250.1 win=false reason=red_cliffs_fortress_captured hp=0 prompts=1
+PRODUCT_PASS Wu prompt occurs exactly once

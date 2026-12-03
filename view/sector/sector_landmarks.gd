@@ -8,6 +8,17 @@ const OUTPOST_MODEL := preload("res://assets/models/sector_facilities/srp-relay-
 const SATELLITE_MODEL := preload("res://assets/models/sector_facilities/ods-600-defense-satellite.glb")
 const SATELLITE_DIAMETER := 8.0
 
+var site_labels: Dictionary[String, Label3D] = {}
+var defense_rings: Dictionary[String, StandardMaterial3D] = {}
+
+
+func set_site_owner(site: String, owner: int) -> void:
+	var tint := SectorMap.defense_color(owner)
+	if site_labels.has(site):
+		site_labels[site].modulate = tint
+	if defense_rings.has(site):
+		defense_rings[site].albedo_color = Color(tint, 0.65)
+
 
 func build(map: SectorMap) -> void:
 	var orbit_material := _material(Color(0.42, 0.60, 0.78, 0.32), true)
@@ -46,6 +57,7 @@ func _build_planet_defense(system: Node3D, defense: Dictionary) -> void:
 	var tint := SectorMap.defense_color(defense.side)
 	var ring_material := _material(Color(tint, 0.65), true)
 	ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	defense_rings[str(system.name)] = ring_material
 	var orbit := ImmediateMesh.new()
 	orbit.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, ring_material)
 	for index in range(65):
@@ -80,6 +92,7 @@ func _build_planet_defense(system: Node3D, defense: Dictionary) -> void:
 	var outward := Vector2(anchor.position.x, anchor.position.z).normalized()
 	label.position = _map_position(outward * (SectorMap.DEFENSE_ORBIT_RADIUS + 18.0), 10.0)
 	anchor.add_child(label)
+	site_labels[str(system.name)] = label
 
 
 func _build_facility(facility: Dictionary) -> void:
@@ -110,6 +123,7 @@ func _build_facility(facility: Dictionary) -> void:
 	label.modulate = facility.color
 	label.position.y = -2.0
 	anchor.add_child(label)
+	site_labels[str(facility.id)] = label
 
 func _add_landmark_model(anchor: Node3D, scene: PackedScene) -> Node3D:
 	var model := scene.instantiate() as Node3D

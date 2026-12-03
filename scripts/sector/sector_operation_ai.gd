@@ -2,6 +2,7 @@ extends CommanderAi
 
 const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
 const OperationRules := preload("res://scripts/sector/sector_operation_victory.gd")
+const LOCAL_CONTACT_RANGE := 48.0
 
 var operation: OperationRules
 
@@ -60,7 +61,7 @@ func _can_keep_local_maneuver(fleet: FleetState, foes: Array[Dictionary],
 			or CombatHex.distance(fleet.move_to, point) > 2):
 		return false
 	for contact in foes:
-		if contact.state == "confirmed" and CombatHex.distance(fleet.pos, contact.pos) <= 2:
+		if contact.state == "confirmed" and fleet.pos.distance_squared_to(contact.pos) <= LOCAL_CONTACT_RANGE * LOCAL_CONTACT_RANGE:
 			var terrain: BattleTerrain = operation.sim.terrain
 			return terrain == null or terrain.next_waypoint(fleet.pos, fleet.move_to).is_finite()
 	return false

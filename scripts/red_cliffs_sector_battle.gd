@@ -7,14 +7,16 @@ const SectorControls := preload("res://view/sector/sector_battle_controls.gd")
 const SectorOverlay := preload("res://view/sector/sector_battle_overlay.gd")
 const SectorFire := preload("res://view/sector/sector_fire_effects.gd")
 const SectorFormation := preload("res://view/sector/sector_formation.gd")
+const LogisticsPopup := preload("res://view/sector/sector_logistics_popup.gd")
 const SectorSim := preload("res://scripts/sector/sector_battle_sim.gd")
 
 var sector_controls: Control
+var logistics_popup: PopupMenu
+var _logistics_refresh_s := 0.0
 var sector_overlay: Node2D
 var sector_groups: Dictionary[int, Dictionary] = {}
-var sector_hex_enabled := true
-var sector_hex_lines_enabled := true
 var _synchronizing_sector_group := false
+var _rejected_orders := 0
 
 func _ready() -> void:
 	rig = SectorCamera.new()
@@ -37,11 +39,49 @@ func _ready() -> void:
 	sector_controls = SectorControls.new()
 	layer.add_child(sector_controls)
 	sector_controls.setup(self)
+	if sim.operation_snapshot().get("logistics_only", false):
+		logistics_popup = LogisticsPopup.new()
+		layer.add_child(logistics_popup)
+		logistics_popup.setup(self)
 
 func _new_battle_sim(seed_id: int, profile: Dictionary) -> BattleSim:
 	if not profile.get("rules", {}).is_empty() and profile.has("combat"):
+		_extend_sector_field(profile)
 		_place_fleets_in_lanes(profile)
+		profile["sector_operation"] = {"logistics_only": true}
 	return SectorSim.new(seed_id, BattleRules.TICK_HZ, profile)
+
+func _extend_sector_field(profile: Dictionary) -> void:
+	var previous := Vector2(float(profile.rules.world_w), float(profile.rules.world_h))
+	var padding := previous * 0.5
+	profile.rules.world_w = previous.x * 2.0
+	profile.rules.world_h = previous.y * 2.0
+	var terrain: Dictionary = profile.combat.get("terrain", {})
+	for zone: Dictionary in terrain.get("zones", []):
+		zone.rect[0] += padding.x
+		zone.rect[1] += padding.y
+	var sites: Array = profile.combat.get("supply", {}).get("bases", []) \
+		+ profile.get("scenario", {}).get("escape_points", {}).values()
+	for site: Dictionary in sites:
+		site.position[0] += padding.x
+		site.position[1] += padding.y
+	var movement: Dictionary = terrain.get("movement_field", {})
+	if not movement.is_empty():
+		var columns := int(movement.columns)
+		var rows := int(movement.rows)
+		var expanded_columns := columns * 2 - 1
+		var expanded_rows := rows * 2 - 1
+		var x_offset := columns >> 1
+		var y_offset := rows >> 1
+		var costs: Array = []
+		costs.resize(expanded_columns * expanded_rows)
+		costs.fill(BattleRules.BP)
+		for y in rows:
+			for x in columns:
+				costs[(y + y_offset) * expanded_columns + x + x_offset] = movement.move_cost_bp[y * columns + x]
+		movement.columns = expanded_columns
+		movement.rows = expanded_rows
+		movement.move_cost_bp = costs
 
 func _place_fleets_in_lanes(profile: Dictionary) -> void:
 	var map := SectorMap.new()
@@ -91,50 +131,63 @@ func _process(delta: float) -> void:
 		rig.cam_z = rig.overview_zoom() if was_full else zoom
 		rig.clamp_cam()
 	super._process(delta)
+	if is_instance_valid(logistics_popup) and logistics_popup.visible:
+		_logistics_refresh_s -= delta
+		if _logistics_refresh_s <= 0.0:
+			_logistics_refresh_s = 0.1
+			logistics_popup.refresh_site()
 
 func _publish_game(candidate: Dictionary, candidate_org: Dictionary) -> void:
 	sector_groups.clear()
 	if is_instance_valid(sector_overlay):
 		sector_overlay.events.clear()
 	super._publish_game(candidate, candidate_org)
-	_update_sector_hex_mode()
-
-func sector_hex_active() -> bool:
-	return rig.overview and sector_hex_enabled
-
-func sector_hex_lines_visible() -> bool:
-	return sector_hex_active() and sector_hex_lines_enabled
-
-func set_sector_hex_lines(enabled: bool) -> void:
-	sector_hex_lines_enabled = enabled
-
-func toggle_sector_hex() -> void:
-	if not rig.overview:
-		return
-	sector_hex_enabled = not sector_hex_enabled
-	_update_sector_hex_mode()
-
-func _sector_hex_combat_enabled() -> bool:
-	return sector_hex_active()
-
-func _update_sector_hex_mode() -> void:
-	var enabled := _sector_hex_combat_enabled()
-	if sim.sector_hex_ranges != enabled:
-		sim.set_sector_hex_ranges(enabled)
-		_sync()
-		refresh_panel()
 
 func _on_event(event: Dictionary) -> void:
 	super._on_event(event)
+	if event.kind == "rejected":
+		_rejected_orders += 1
 	if event.kind == "salvo" and is_instance_valid(sector_overlay):
 		sector_overlay.add_salvo(event)
+	if not is_instance_valid(logistics_popup):
+		return
+	match event.kind:
+		"sector_site_service":
+			var report: Dictionary = event.value
+			var fleet: BattleViewModel.FleetView = by_id(int(event.sq))
+			if int(report.owner) == 0 and fleet != null:
+				var site: String = str(report.site)
+				var beneficiary := fleet.fname.trim_suffix(" 함대")
+				add_log("%s 재고 %d회 · %s\n수리 +%d · 물자 +%d · 탄약 +%d" % [
+					LogisticsPopup.SHORT_NAMES.get(site, site), report.supply, beneficiary,
+					report.hull_restored, report.provisions, report.ammo], "site_service", fleet)
+		"sector_site_captured":
+			var site: String = str(event.value.site)
+			add_log("%s · %s 소유로 이전" % [LogisticsPopup.SHORT_NAMES.get(site, site),
+				"연합군" if int(event.value.owner) == 0 else "위군"], "", null)
+		"sector_site_recharged":
+			if int(event.value.life) == int(event.value.amount):
+				var site: String = str(event.value.site)
+				add_log("%s 재가동" % LogisticsPopup.SHORT_NAMES.get(site, site), "", null)
+
+func operation_recording_metadata() -> Dictionary:
+	var snapshot: Dictionary = sim.operation_snapshot()
+	if not bool(snapshot.get("logistics_only", false)):
+		return {}
+	var metadata := {"operation": "red_cliffs_3d", "seed": snapshot.seed,
+		"rules_version": snapshot.rules_version, "tick": sim.st.tick, "difficulty": difficulty,
+		"camera": "2d" if rig.overview else "3d", "finished": sim.st.over}
+	if sim.st.over:
+		metadata["winner"] = "coalition" if sim.st.win else "wei"
+		metadata["result"] = sim.st.end_reason
+	return metadata
+
 
 func set_sector_overview(value: bool, anchor := Vector2.INF) -> void:
 	if rig.overview == value:
 		rig.clamp_cam()
 		return
 	rig.set_mode(value, anchor)
-	_update_sector_hex_mode()
 	rig.clamp_cam()
 	view3d.update_focus()
 
@@ -157,6 +210,9 @@ func issue_fighter_once(ids: Array, target: int) -> void:
 	refresh_panel()
 
 func _map_fleets_at(point: Vector2) -> Array:
+	var hud_fleet = sector_overlay.hud_fleet_at(point)
+	if hud_fleet != null:
+		return [hud_fleet]
 	var hits: Array = []
 	for f in fleets:
 		if f.dead or f.contact == "lost" or camera.is_position_behind(w3(f.pos)):
@@ -204,13 +260,25 @@ func sector_select_at(point: Vector2, additive: bool) -> void:
 		return
 	_select_sector_fleet(hits[0] if not hits.is_empty() else null, additive)
 
+func sector_highlighted_site() -> String:
+	return logistics_popup.site_id if is_instance_valid(logistics_popup) and logistics_popup.visible else ""
+
+
+func sector_facility_context_at(point: Vector2) -> bool:
+	return is_instance_valid(logistics_popup) and G.state == "play" and not placing and not hud_hidden \
+		and not sim.st.over and _map_fleets_at(point).is_empty() and not view3d.operation_site_at(point).is_empty()
+
+
 func sector_right_click(point: Vector2) -> void:
 	sector_controls.close_context()
 	var hits := _map_fleets_at(point)
 	if rig.overview and hits.size() > 1:
 		sector_controls.show_fleet_choices(hits, point, sector_open_fleet_context.bind(point))
 	elif hits.is_empty():
-		order_move(s2w(point))
+		if sector_facility_context_at(point):
+			logistics_popup.open_site(view3d.operation_site_at(point), point)
+		else:
+			order_move(s2w(point))
 	else:
 		sector_open_fleet_context(hits.front(), point)
 
@@ -352,9 +420,6 @@ func issue_sector_move(target: Vector2, selection: Array, strafe := false, facin
 	var edge: float = sim.R.edge
 	var low := Vector2.ZERO
 	var high := Vector2.ZERO
-	var snap_to_hex := sector_hex_active()
-	if snap_to_hex:
-		target = sector_overlay.hex_center(target)
 	if number != 0:
 		var group: Dictionary = sector_groups[number]
 		var direction: float = deg_to_rad(float(facing)) if facing != null else group.heading
@@ -365,25 +430,18 @@ func issue_sector_move(target: Vector2, selection: Array, strafe := false, facin
 			high = high.max(offset)
 		var minimum := Vector2.ONE * edge - low
 		var maximum := field() - Vector2.ONE * edge - high
-		var fitted := target.clamp(minimum, maximum)
-		if snap_to_hex and fitted != target:
-			var scale: float = sector_overlay.hex_scale()
-			target = BattleCommands.nearest_hex_center(target / scale, minimum / scale, maximum / scale, Vector2.INF) * scale
-			if not target.is_finite():
-				toast("함대 대형을 배치할 수 있는 칸이 없습니다")
-				return
-		else:
-			target = fitted
+		target = target.clamp(minimum, maximum)
 	else:
-		var origin: Vector2 = selection.back().pos
-		var bounds := Rect2(Vector2.ONE * edge, field() - Vector2.ONE * edge * 2.0)
+		var origin: Vector2 = sim.st.by_id(selection.back().id).pos
+		var minimum := Vector2.ONE * edge
+		var maximum := field() - minimum
 		for fleet in selection:
-			var offset: Vector2 = fleet.pos - origin
-			if not bounds.has_point(target + offset):
+			var offset: Vector2 = sim.st.by_id(fleet.id).pos - origin
+			if (target + offset).clamp(minimum, maximum) != target + offset:
 				toast("함대 이동 지점이 전장 범위를 벗어났습니다")
 				return
 			offsets[str(fleet.id)] = offset
-	if snap_to_hex and sim.terrain != null:
+	if sim.terrain != null:
 		for offset: Vector2 in offsets.values():
 			var destination := target + offset
 			if not sim.terrain.can_traverse(destination, destination):
@@ -392,10 +450,13 @@ func issue_sector_move(target: Vector2, selection: Array, strafe := false, facin
 	var args := {"fleet_offsets": offsets, "strafe": strafe}
 	if facing != null:
 		args["facing_deg"] = float(facing)
+	var rejected_before := _rejected_orders
 	issue(BattleCommands.make("move", ids, -1, target, args))
+	if _rejected_orders != rejected_before:
+		return
 	if number != 0 and facing != null:
 		sector_groups[number].heading = deg_to_rad(float(facing))
-	marker = {"pos": target, "t": 1.2, "foe": false}
+	marker = {"pos": target, "t": 1.2, "foe": false, "sector_move": not placing}
 	refresh_panel()
 
 func show_sector_extent() -> void:
@@ -403,18 +464,31 @@ func show_sector_extent() -> void:
 	rig.cam_z = rig.overview_zoom()
 	set_sector_overview(true)
 func show_sector_intermediate() -> void:
-	_focus_selected_sector_fleet()
 	rig.cam_z = rig.zoom_for_span(SectorCamera.INTERMEDIATE_SPAN)
 	set_sector_overview(true)
+	_focus_selected_sector_fleet()
 
 func show_sector_detail(close := false) -> void:
-	_focus_selected_sector_fleet()
 	rig.cam_z = rig.zoom_for_span(SectorCamera.CLOSE_SPAN if close else SectorCamera.DETAIL_SPAN)
 	set_sector_overview(false)
+	_focus_selected_sector_fleet()
 
 func _focus_selected_sector_fleet() -> void:
 	var selection := my_sel()
 	if not selection.is_empty():
-		rig.cam_pos = selection.back().pos
+		focus_sector_fleet(selection.back())
 	elif inspect != null and not inspect.dead:
-		rig.cam_pos = inspect.pos
+		focus_sector_fleet(inspect)
+
+func focus_sector_fleet(fleet: BattleViewModel.FleetView) -> void:
+	rig.cam_pos = fleet.pos
+	if rig.overview and rig.detail_blend <= 0.001 and not hud_hidden and is_instance_valid(sector_controls):
+		rig.update()
+		var deck = presentation.hud
+		var center := vsize * 0.5
+		var upper := sector_controls.get_global_rect().end.y + 16.0
+		var lower: float = deck.info.get_global_rect().position.y - 24.0 if deck.info.is_visible_in_tree() else vsize.y * 0.82
+		if lower > upper:
+			center.y = (upper + lower) * 0.5
+			rig.cam_pos += fleet.pos - rig.s2w(center)
+	rig.clamp_cam()

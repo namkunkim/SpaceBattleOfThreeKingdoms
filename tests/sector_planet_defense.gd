@@ -48,19 +48,16 @@ func _run() -> void:
 	_check(sites.size() == 3 and sites.all(func(site): return site.satellites.size() == 6),
 		"three protected planets with six launchers each")
 	for site in sites:
-		var expected := _test_site(site, false)
-		var replayed := _test_site(site, false)
-		var hex := _test_site(site, true)
+		var expected := _test_site(site)
+		var replayed := _test_site(site)
 		_check(expected == replayed, "%s repeats the same shots and state fingerprint" % site.system)
-		_check(expected.shots == hex.shots, "%s defense cadence is independent of view mode" % site.system)
 	_test_waiting_fleet(sites[0])
 	_test_flagship_loss(sites[0])
 	quit(0 if _failures == 0 else 1)
 
 
-func _test_site(site: Dictionary, hex: bool) -> Dictionary:
+func _test_site(site: Dictionary) -> Dictionary:
 	var sim: BattleSim = _fixture()
-	sim.set_sector_hex_ranges(hex)
 	var roster_size := sim.st.fleets.size()
 	var center := SectorMap.to_battle(site.p, sim.rs.world)
 	var target: FleetState = sim.st.alive(1 - int(site.side))[0]

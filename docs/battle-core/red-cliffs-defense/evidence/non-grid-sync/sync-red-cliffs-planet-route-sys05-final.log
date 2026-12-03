@@ -1,0 +1,19 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+RED_CLIFFS_PLANET_SEEDS { "SYS 05": 1, "SYS 02": 2, "SYS 03": 3 }
+RED_CLIFFS_PLANET_PASS all three inhabited planets appear across stable battle seeds
+RED_CLIFFS_PLANET_PASS route fixture defender starts off the attack path
+RED_CLIFFS_PLANET_PASS route fixture defender starts off the attack path
+RED_CLIFFS_PLANET_PASS route fixture defender starts off the attack path
+RED_CLIFFS_PLANET_PASS route fixture defender starts off the attack path
+RED_CLIFFS_PLANET_PASS route fixture defender starts off the attack path
+RED_CLIFFS_PLANET_PASS route fixture defender starts off the attack path
+RED_CLIFFS_PLANET_PASS the launched wing retains existing fortress assault orders
+RED_CLIFFS_PLANET_POS 200.0 id=9 at=(1723.559, 730.89) order=(1716.0, 1226.292) goal=(1716.0, 1226.292) state=stable
+RED_CLIFFS_PLANET_POS 240.0 id=9 at=(1721.656, 854.599) order=(1716.0, 1226.292) goal=(1716.0, 1226.292) state=stable
+RED_CLIFFS_PLANET_POS 280.0 id=9 at=(1719.792, 973.968) order=(1716.0, 1226.292) goal=(1716.0, 1226.292) state=stable
+RED_CLIFFS_PLANET_POS 320.0 id=9 at=(1718.064, 1086.592) order=(1716.0, 1226.292) goal=(1716.0, 1226.292) state=stable
+RED_CLIFFS_PLANET_POS 360.0 id=9 at=(1716.502, 1189.829) order=(1716.0, 1226.292) goal=(1716.0, 1226.292) state=stable
+RED_CLIFFS_PLANET_POS 400.0 id=9 at=(1713.741, 1222.383) order=(1716.0, 1226.292) goal=(1716.0, 1226.292) state=stable
+RED_CLIFFS_PLANET_ROUTE SYS 05 seed=1 reached=true launched=180.0 settled=409.95 red_cliffs_planet_captured
+RED_CLIFFS_PLANET_PASS normal AI launches, navigates and captures SYS 05

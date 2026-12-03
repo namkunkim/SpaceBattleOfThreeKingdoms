@@ -40,7 +40,6 @@ func _new_sim(id: int) -> BattleSim:
 	ScenarioProfile.tune_for_play(profile, 7.5, 15.0)
 	var sim: BattleSim = scene._new_battle_sim(id, profile)
 	scene.free()
-	sim.set_sector_hex_ranges(true)
 	return sim
 
 
@@ -70,9 +69,18 @@ func _test_occupation(seed_id: int) -> void:
 	_quiet_weapons(sim)
 	sim.st.ai_timer = 1_000_000
 	sim.operation.planet_mobilize_ms = 0
-	var outside := Vector2(sim.rs.world.x * 0.5, sim.rs.world.y * 0.32)
+	var map := SectorMap.new()
+	var stay_clear := -4200.0 if String(planet.site) == "SYS 05" else 4200.0
+	var outside := SectorMap.to_battle(Vector2(stay_clear, map.horizontal_axis(stay_clear)), sim.rs.world)
 	for fleet: FleetState in sim.st.fleets:
 		fleet.wait = 0
+		if fleet.side == 0:
+			var staging_x := stay_clear + 110.0 * fleet.id
+			fleet.pos = SectorMap.to_battle(Vector2(staging_x, map.horizontal_axis(staging_x)), sim.rs.world)
+			fleet.control = "direct"
+			fleet.target_id = -1
+			fleet.has_move = false
+	map.free()
 	sim.operation.refresh_assault_line()
 	var first_wing: FleetState = sim.st.by_id(sim.operation.planet_fleet_id)
 	_check(first_wing != null and not sim.operation.is_assault_fleet(first_wing),
@@ -88,9 +96,14 @@ func _test_occupation(seed_id: int) -> void:
 		and orbit_hold.distance_to(point) > SectorMap.DEFENSE_RADIUS,
 		"wing can hold the orbit without sitting inside allied satellite range")
 	first_wing.pos = orbit_hold
+	_advance(sim, 14.9)
+	var damaged: Dictionary = sim.operation_snapshot().planet
+	_check(damaged.owner == 0 and damaged.life > 0 and damaged.progress_s == 0.0,
+		"orbit control starts only after the defending satellite network reaches zero LIFE")
 	_advance(sim, 11.0)
 	var progress: float = sim.operation_snapshot().planet.progress_s
-	_check(progress >= 10.5 and progress < 11.1 and not sim.st.over
+	_check(progress >= 10.5 and progress < 11.1 and not sim.st.over \
+		and sim.operation_snapshot().planet.owner == 1 and sim.operation_snapshot().planet.life == 0
 		and sim.fingerprint() != start_fingerprint, "exclusive orbital control advances and fingerprints occupation")
 	defender.pos = point
 	_advance(sim, 3.0)
@@ -124,13 +137,17 @@ func _test_navigation(seed_id: int, site: String) -> void:
 	var planet: Dictionary = sim.operation_snapshot().planet
 	var point: Vector2 = planet.point
 	_quiet_weapons(sim)
-	# Keep defenders clear and isolate navigation from an early fortress outcome.
-	sim.operation.fortress_hp = 100_000
-	var clear_arm := 1360.0 if site == "SYS 02" else 240.0
+	# Set unrelated fleets aside and station a garrison to contest fortress occupation.
+	var map := SectorMap.new()
+	var clear_arm := 4200.0 if site == "SYS 02" else -4200.0
 	for ally: FleetState in sim.st.alive(0):
 		ally.control = "direct"
-		ally.pos = Vector2(clear_arm + 14.0 * ally.id, 570.0)
+		var staging_x := clear_arm + 110.0 * ally.id
+		ally.pos = SectorMap.to_battle(Vector2(staging_x, map.horizontal_axis(staging_x)), sim.rs.world)
 		_check(sim.terrain.can_traverse(ally.pos, ally.pos), "route fixture defender starts off the attack path")
+	map.free()
+	var garrison: FleetState = sim.st.alive(0)[2]
+	garrison.pos = sim.operation_snapshot().fortress
 	var reached := false
 	var announced := 0
 	var assault_before: Array = []

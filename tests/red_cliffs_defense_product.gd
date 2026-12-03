@@ -1,6 +1,7 @@
 extends SceneTree
 
 const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
+const OperationRules := preload("res://scripts/sector/sector_operation_victory.gd")
 const SectorMap := preload("res://view/sector/sector_map.gd")
 const MENU := "적벽 방어전 · 강하의 마지막 교신"
 const PLAYER_IDS := ["RC-LIU-SQ-01", "RC-LIU-SQ-02", "RC-LIU-SQ-03"]
@@ -344,6 +345,16 @@ func _test_relay_outpost(battle) -> void:
 	_check(not operation.outpost_reveals(0, foe) and sim.detect.state(0, foe.id) == "estimated",
 		"leaving the relay ring removes live tracking and returns to ordinary fog memory")
 
+	var support: Dictionary = sim.operation_snapshot()
+	var service_point := Vector2.INF
+	for point in ring:
+		if CombatHex.distance(point, support.fortress) > OperationRules.FORTRESS_SUPPORT_CELLS 			and CombatHex.distance(point, support.relay) > OperationRules.RELAY_CELLS:
+			service_point = point
+			break
+	if not _check(service_point.is_finite(), "outpost has a supply position outside other facilities' ranges"):
+		return
+	ally.pos = service_point
+
 	var category := ""
 	for key in ally.ammo:
 		if sim.supply.ammo_cap(ally, key) > 0 and int(sim.salvo.C.weapons[key].shot.ammo) > 0:
@@ -563,30 +574,22 @@ func _test_card_drag_cancel(battle) -> void:
 func _test_camera_combat(battle) -> void:
 	var sim: BattleSim = battle.sim
 	var opening_tick: int = sim.st.tick
-	var hex := _sector_combat_metrics(sim)
-	battle.show_sector_detail()
-	_check(not battle.rig.overview and _sector_combat_metrics(sim) == hex and hex[0],
-		"switching to 3D keeps the default hex weapon, detection and AI rules")
-	battle.show_sector_extent()
-	_check(battle.rig.overview and _sector_combat_metrics(sim) == hex,
-		"2D camera round trip preserves combat rules")
-	battle.toggle_sector_hex()
 	var continuous := _sector_combat_metrics(sim)
-	_check(not continuous[0] and continuous != hex, "explicit hex toggle changes combat rules")
+	_check(continuous[0] == 24.0 and continuous[1] in [48.0, 72.0]
+		and continuous[2] == 18.0, "defense uses the continuous weapon, detection and AI distances")
 	battle.show_sector_detail()
-	_check(_sector_combat_metrics(sim) == continuous,
-		"3D camera keeps the explicitly selected continuous combat rules")
+	_check(not battle.rig.overview and _sector_combat_metrics(sim) == continuous,
+		"switching to 3D keeps continuous weapon, detection and AI distances")
 	battle.show_sector_extent()
-	battle.toggle_sector_hex()
-	_check(_sector_combat_metrics(sim) == hex and sim.st.tick == opening_tick,
-		"explicit toggle restores original combat rules at the same battle tick")
+	_check(battle.rig.overview and _sector_combat_metrics(sim) == continuous
+		and sim.st.tick == opening_tick, "2D camera round trip preserves combat rules and tick")
 
 
 func _sector_combat_metrics(sim: BattleSim) -> Array:
 	var fleet: FleetState = sim.st.alive(0)[0]
-	return [sim.get("sector_hex_ranges"), sim.salvo._range_cap(fleet, "line_fire"),
+	return [sim.salvo._range_cap(fleet, "line_fire"), sim.detect.view_range(fleet),
+		sim.rs.rt("range_band_hold.engagement_distance"),
 		sim.salvo.C.weapons.line_fire.base_damage, sim.salvo.C.weapons.fighter.base_damage,
-		sim.detect.view_range(fleet), sim.rs.rt("range_band_hold", {}).get("engagement_distance"),
 		sim.cai.A.slack]
 
 

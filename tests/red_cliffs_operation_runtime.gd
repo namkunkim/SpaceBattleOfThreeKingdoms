@@ -26,12 +26,15 @@ func _fixture(deadline := 600) -> BattleSim:
 	profile["sector_operation"] = {"entry": "north", "deadline_s": deadline}
 	var sim := SectorSim.new(104, BattleRules.TICK_HZ, profile)
 	sim.st.ai_timer = 1000000
+	var map := SectorMap.new()
 	for i in sim.st.fleets.size():
 		var fleet: FleetState = sim.st.fleets[i]
-		fleet.pos = Vector2(660.0 + (i % 8) * 40.0, 590.0 + (i / 8) * 50.0)
+		var lane_x := -5000.0 + i * 115.0
+		fleet.pos = SectorMap.to_battle(Vector2(lane_x, map.horizontal_axis(lane_x)), sim.rs.world)
 		fleet.wait = 0
 		for category in fleet.next_fire:
 			fleet.next_fire[category] = 1000000
+	map.free()
 	sim.drain_events()
 	return sim
 
@@ -90,7 +93,6 @@ func _test_wu(mode: String) -> void:
 
 func _test_wu_support_ai() -> void:
 	var sim := _fixture()
-	sim.set_sector_hex_ranges(true)
 	var fire_host: FleetState = sim.chain.host()
 	var enemy: FleetState = sim.st.alive(1)[0]
 	var fortress: Vector2 = sim.operation_snapshot().fortress
@@ -126,7 +128,7 @@ func _test_siege() -> void:
 		return e.kind == "salvo" and e.value.get("site") == "Fortress")
 	_check(shots.size() == 1 and shots[0].other == enemy.id and shots[0].value.dmg == 250,
 		"the fortress responds through the ordinary combat flow with a 250 base damage salvo")
-	sim.operation.fortress_hp = 0
+	_capture_fortress(sim)
 	_advance(sim, 5.0)
 	_check(not sim.st.over and sim.operation_snapshot().occupation_s >= 4.9, "zero fortress hull starts occupation without ending the mission")
 	var progress: float = sim.operation_snapshot().occupation_s
@@ -152,6 +154,11 @@ func _test_siege() -> void:
 	_check(sim.st.over and not sim.st.win and sim.st.end_reason == "red_cliffs_fortress_captured",
 		"holding the undefended fortress for twenty seconds is a Cao victory")
 	Lifetime.release(sim)
+
+
+func _capture_fortress(sim: BattleSim) -> void:
+	var fortress: Dictionary = sim.operation.capture.site_snapshot("Fortress")
+	sim.operation.capture.apply_damage("Fortress", 1, fortress.life, sim.st.tick)
 
 
 func _test_fortress_screening() -> void:
@@ -230,7 +237,7 @@ func _test_assault_rotation() -> void:
 		_place(fleet, Vector2(1080.0, 575.0))
 	var next_fleet: FleetState = reserve[0]
 	_place(next_fleet, fortress)
-	sim.operation.fortress_hp = 0
+	_capture_fortress(sim)
 	_advance(sim, 0.2)
 	_check(not sim.operation_snapshot().occupation_active,
 		"a reserve does not claim the fortress while all four assault slots are occupied")
@@ -275,14 +282,17 @@ func _test_settlement() -> void:
 func _test_supply() -> void:
 	var sim := _fixture()
 	var fleet := _allies(sim, false)[0]
+	sim.operation.set_facility_control("fortress_repair", false)
 	_place(fleet, sim.operation_snapshot().relay)
 	var type: String = fleet.stages.keys()[0]
 	fleet.stages[type][0] -= 1
 	fleet.stages[type][2] += 1
+	fleet.hull = floori(fleet.max_hull * 0.35)
 	var old_ships := fleet.ships
 	_advance(sim, 10.1)
-	_check(fleet.healed_mod == 1 and sim.operation_snapshot().supply == 0 and old_ships == fleet.ships,
-		"relay spends one stock to repair a surviving ship without creating a new one")
+	_check(fleet.healed_mod == 1 and sim.operation_snapshot().supply == 0 and old_ships == fleet.ships \
+		and fleet.hull <= floori(fleet.max_hull * 0.40),
+		"relay spends one stock to repair a surviving ship up to the 40% hull limit")
 	var repair_events := sim.drain_events().filter(func(e): return e.kind == "sector_relay_repair")
 	_check(repair_events.size() == 1 and repair_events[0].sq == fleet.id and repair_events[0].value.supply == 0,
 		"relay repair event identifies the repaired ally and current supply")
@@ -314,7 +324,7 @@ func _test_arrivals_and_exits() -> void:
 
 func _test_deadline_boundary() -> void:
 	var sim := _fixture(1)
-	sim.operation.fortress_hp = 0
+	_capture_fortress(sim)
 	var fortress: Vector2 = sim.operation_snapshot().fortress
 	_place(sim.st.alive(1)[0], fortress + Vector2.UP * 10.0)
 	_advance(sim, 1.1)

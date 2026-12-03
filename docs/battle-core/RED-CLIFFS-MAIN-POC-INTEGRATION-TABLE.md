@@ -1,6 +1,8 @@
 # 적벽대전 3D 포팅 체크리스트
 
-이 채팅에서 요청한 기능의 현재 적용 기준과 검증 근거를 정리했다. 세부 구현 기록과 항목별 캡처는 [포팅 체크리스트](RED-CLIFFS-3D-MAP-PORTING-CHECKLIST.md)에 있다.
+아래 표는 적벽대전 3D의 기존 포팅 적용과 검증 기록이다. 세부 구현 기록과 항목별 캡처는 [포팅 체크리스트](RED-CLIFFS-3D-MAP-PORTING-CHECKLIST.md)에 있다.
+
+[비격자 정책 검토](RED-CLIFFS-NON-GRID-POLICY-REVIEW.md)에 후속 워크트리의 구현 및 검증 결과를 기록했다. 후속 구현은 공격 24·탐지 48/72와 연속 정박 반경 12를 두 시점에 적용한다. 아래 완료 표시는 당시의 포팅 검증에 해당한다.
 
 | 상태 | 요청 | 최종 반영 내용 | 확인 근거 |
 | --- | --- | --- | --- |
@@ -23,6 +25,13 @@
 | [x] | 녹화에서 목적지에 도달하지 않던 문제 분석 | 명령은 수신됐으나 이전 장애물이 목적지를 막고 있었다. 밀도 기준으로 지형을 맞춘 뒤 세 경로가 열렸고, 마초 함대의 실제 도착을 재현했다. | [영상 속 직선 항로 재현](evidence/red-cliffs-3d-map-port/density-navigation/02-clear-recorded-route.png) |
 | [x] | 좌측 하단 HUD 미니맵에 배경과 함대 표시 | 성운·소행성·성계 위치 위에 함대와 현재 화면 범위를 그린다. 확인된 적은 함대 기호, 추정 접촉은 빈 원으로 표시하고 놓친 접촉은 숨긴다. | [미니맵 화면](evidence/red-cliffs-3d-map-port/sector-minimap/sector-minimap.png) |
 | [x] | 선택한 함대의 탐지·무기 범위 표시 | 선택한 함대의 탐지·레일건·미사일·전투기·레이저 범위를 화면의 24단위 헥사 경계에 맞춰 표시한다. 같은 사거리는 한 경계에 이름을 묶어 표시한다. | [선택](evidence/red-cliffs-3d-map-port/range-grid-alignment/01-selected-ranges.png) · [선택 해제](evidence/red-cliffs-3d-map-port/range-grid-alignment/02-no-selection.png) |
+| [x] | 2D 다중 선택과 그룹의 탐지·공격 범위 통합 | 범위별로 겹친 헥사를 합치고 경계와 라벨을 표시한다. 실제 탐지·공격 판정은 유지한다. | [단일 선택](evidence/red-cliffs-3d-map-port/group-range-union/01-single.png) · [그룹 선택](evidence/red-cliffs-3d-map-port/group-range-union/02-group.png) |
+| [x] | 조조군 격파 목표 표시 | 공개 접촉 상태와 전투 결산으로 진행과 완료를 표시한다. | [전투 시작](evidence/red-cliffs-3d-map-port/gameplay-review-fixes/review-01-enemy-unconfirmed.png) |
+| [x] | 아군 손실 경보와 이동 완료 알림 | 동시에 도착한 함대를 한 줄로 표시하고 교신 칸이 차면 아군 궤멸·항복 경보를 우선 보존한다. | [항복 경보](evidence/red-cliffs-3d-map-port/gameplay-review-fixes/review-02-surrender-log.png) |
+| [x] | 우측 HUD 아래 함대 선택 표식 | 2D 성계에서 가려진 함대의 보조 표식을 가까운 빈 곳에 배치한다. | [밀집 함대 선택](evidence/red-cliffs-3d-map-port/gameplay-review-fixes/review-03-hud-fleet-label.png) · 아스트라 재검토 |
+| [x] | 2D·3D 함대 정박 한도 | 같은 칸에 아군과 적군을 합쳐 최대 두 함대가 정박한다. 이동 중인 함대는 찬 칸을 통과하고, 목적지가 만석이면 자리가 날 때까지 대기한다. | [2D](evidence/red-cliffs-3d-map-port/hex-transit-dwell/01-transit-through-occupied-hex.png) · [3D](evidence/red-cliffs-3d-map-port/hex-transit-dwell/02-3d-occupied-hex-transit.png) |
+| [x] | 통행 제한 구역 60% | 2D·3D가 공유하는 통행 제한 다각형은 전장 면적의 60.05%다. 십자 항행 통로와 시작 배치를 확보한다. | [통행 제한 지도](evidence/red-cliffs-3d-map-port/hex-transit-dwell/00-density-overview.png) |
+| [x] | 2D 탐지·교전 규칙 고정 | 일반 탐지 2칸, 탐지 지원 3칸, 모든 무기 1칸을 항상 적용한다. 체크박스는 헥사 선만 제어한다. | [포팅 체크리스트](RED-CLIFFS-3D-MAP-PORTING-CHECKLIST.md#36-2d-성계-탐지와-교전-거리-고정) |
 | [x] | 원격 브랜치 `codex/main_poc_integration` 생성 | 적벽대전 3D 포팅, 미니맵과 선택 범위 표시를 묶어 게시한다. | [원격 브랜치](https://github.com/namkunkim/SpaceBattleOfThreeKingdoms/tree/codex/main_poc_integration) |
 
 아스트라의 영상 검토 결과는 해당 녹화의 테스트 범위에 해당한다. 초기 검증 영상 중 헥사 경유 이동과 고정 3개 선체 표시는 이후 요청으로 바뀌었으며, 표는 현재 기준을 사용한다.

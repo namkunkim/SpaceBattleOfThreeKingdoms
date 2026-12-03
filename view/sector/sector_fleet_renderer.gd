@@ -1,6 +1,9 @@
 extends FleetRenderer
 
 const MODEL_LOD := 2
+const SPRITE_LOD := 1
+const MODEL_ENTER_PX := 24.0
+const MODEL_LEAVE_PX := 20.0
 const POC_LENGTHS := [0.75, 0.90, 1.05, 0.80, 0.40, 0.48, 1.30, 0.18]
 const POC_FORMATION_SCALE := 1.6
 const HORIZONTAL_SLOT_SCALE := 0.8
@@ -8,12 +11,20 @@ const SectorMap := preload("res://view/sector/sector_map.gd")
 const SECTOR_MODELS := "res://assets/models/sector_hulls/"
 
 var _sector_models := {}
+var _lod_camera: Camera3D
+var _lod_half_span := Vector3.ZERO
 
 func _can_aim_hulls(sq: Dictionary) -> bool:
 	return not src.battle.sim.has_ordered_heading(int(sq.id))
 
-func _hull_lod(_fleet: FleetVis, _near: bool) -> int:
-	return MODEL_LOD
+func _hull_lod(fleet: FleetVis, _near: bool) -> int:
+	if _lod_camera == null or _lod_camera.is_position_behind(fleet.last_pos):
+		return SPRITE_LOD
+	# Project across the camera's horizontal axis so heading does not switch LOD.
+	var left := _lod_camera.unproject_position(fleet.last_pos - _lod_half_span)
+	var right := _lod_camera.unproject_position(fleet.last_pos + _lod_half_span)
+	var threshold := MODEL_LEAVE_PX if fleet.lod == MODEL_LOD else MODEL_ENTER_PX
+	return MODEL_LOD if absf(right.x - left.x) >= threshold else SPRITE_LOD
 
 func _size_slot(s: Slot) -> void:
 	var length: float = POC_LENGTHS[s.hull] * POC_FORMATION_SCALE * _map_scale()
@@ -104,8 +115,13 @@ func _sector_hull(faction: String, hull: int) -> Mesh:
 	return _sector_models[key]
 
 func update(dt: float) -> void:
+	var overview := float(src.battle.rig.detail_blend) <= 0.001
+	_lod_camera = null if overview else src.camera()
+	if _lod_camera != null:
+		var reference_length := float(POC_LENGTHS.max()) * POC_FORMATION_SCALE * _map_scale()
+		_lod_half_span = _lod_camera.global_basis.x.normalized() * (reference_length * 0.5)
 	super.update(dt)
-	if src.battle.rig.detail_blend <= 0.001:
+	if overview:
 		for fleet: FleetVis in vis.values():
 			fleet.node.hide()
 

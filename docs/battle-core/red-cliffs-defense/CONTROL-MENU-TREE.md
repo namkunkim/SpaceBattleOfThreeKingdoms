@@ -14,6 +14,8 @@
 
 선택은 화면에서 강조한다. 시설·거주행성을 선택해도 먼저 고른 지휘 가능 함대는 점령 명령에 사용할 수 있도록 유지한다. 북쪽 요새처럼 상단 도구막대에 가려진 시설은 노출된 이름·표식을 클릭하거나 Home 또는 **2D 성계**로 지도를 다시 맞춘 뒤 선택한다. 도구막대 버튼은 겹친 지도 표식보다 먼저 입력을 받는다. 팝업이 화면 가장자리에 걸리면 위치를 화면 안쪽으로 보정한다.
 
+**교전 및 AI OFF 확인 모드**는 Godot 실행 파일을 프로젝트 루트에서 `--script res://tools/red_cliffs_defense_inspection.gd` 인수와 함께 실행한다. 전투 틱은 0에서 멈추고 2D·3D 카메라와 메뉴 열기를 확인할 수 있다.
+
 ## 함대 메뉴 트리
 
 <pre>
@@ -89,8 +91,23 @@
 - 같은 제품 전장을 Windows 렌더링 상태로 실행하고 재현 입력으로 시설·행성·함대 패널을 열어 캡처했다. 관우 함대 메뉴에 하단 HUD 글자가 비치는 것을 발견해 불투명 배경과 테두리를 적용하고, 최종 화면에서 가독성을 다시 확인했다. 2D·3D 각각 시설 3곳과 거주행성 3곳의 메뉴를 열었고, 렌더링 상태의 입력 검사 122건을 통과했다.
 - Windows 직접 조작 중에 화면 제어 도구가 게임 창을 다시 캡처하지 못해 나머지 대상은 렌더링을 켠 게임의 재현 입력과 화면 캡처로 확인했다. 시설·행성 팝업의 닫기는 자동 검사에서 메뉴 신호로 확인했고, 시설 닫기 버튼 자체는 소형 중계 기지에서 직접 클릭했다. 함대 닫기 버튼은 좌표 기반 마우스 입력으로 검사했다.
 
+[Windows 렌더링 입력 검사 로그 122/122](evidence/control-menu/menu-review-rendered-all.log)
+
+| 대상 | 2D 화면 | 3D 화면 |
+| --- | --- | --- |
+| 군사 요새 | [2D](evidence/control-menu/menu-render-2D-Fortress.png) | [3D](evidence/control-menu/menu-render-3D-Fortress.png) |
+| 중계 도시 | [2D](evidence/control-menu/menu-render-2D-RelayCity.png) | [3D](evidence/control-menu/menu-render-3D-RelayCity.png) |
+| 소형 중계 기지 | [2D](evidence/control-menu/menu-render-2D-RelayOutpost.png) | [3D](evidence/control-menu/menu-render-3D-RelayOutpost.png) |
+| SYS 02 | [2D](evidence/control-menu/menu-render-2D-SYS-02.png) | [3D](evidence/control-menu/menu-render-3D-SYS-02.png) |
+| SYS 03 | [2D](evidence/control-menu/menu-render-2D-SYS-03.png) | [3D](evidence/control-menu/menu-render-3D-SYS-03.png) |
+| SYS 05 | [2D](evidence/control-menu/menu-render-2D-SYS-05.png) | [3D](evidence/control-menu/menu-render-3D-SYS-05.png) |
+
+[직접 지휘 함대](evidence/control-menu/menu-render-fleet-direct.png) · [AI 지휘 동맹 함대](evidence/control-menu/menu-render-fleet-ai.png)
+
+- 비격자 규칙 동기화 후 교전·AI OFF 확인 모드의 2D·3D 메뉴 입력을 다시 검사했다. 함대와 시설, 거주행성 입력 122건을 통과했다. [동기화 후 메뉴 로그](evidence/non-grid-sync/rcpub-menu-final.log) · [확인 모드 기동 로그](evidence/non-grid-sync/rcpub-inspection.log)
+
 ### 검증 범위
 
-- 전체 적벽 제품 회귀는 140건 통과, 1건 실패다. 상급 방어 재현 시드 94853633에서 6분 29초에 목표 행성을 빼앗겨 시간 만료까지 방어한다는 판정이 실패했다. 행성 방어 밸런스, 모든 거점의 소유권 전환과 위성망 LIFE 회복은 별도 전장 검증 항목으로 남는다.
+- 비격자 동기화 전에는 상급 방어 시드 94853633에서 6분 29초에 목표 행성을 빼앗겼다. 동기화 후 같은 제품 회귀에서 142건을 통과했고 상급 방어는 600초 유지로 승리했다. 별도 SYS 05 위군 재현에서는 분견대가 180초에 출발해 409.95초에 점령 승리로 결산했다. [방어전 경로](evidence/non-grid-sync/rcpub-product-final.log) · [위군 점령 경로](evidence/non-grid-sync/sync-red-cliffs-planet-route-sys05-final.log)
 
 관련 문서 · [요청별 진행표](REQUEST-STATUS.md) · [시설과 행성, 보급 세부 명세](FACILITY-PLANET-LOGISTICS-SPEC.md)

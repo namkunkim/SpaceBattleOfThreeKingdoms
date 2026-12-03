@@ -67,13 +67,8 @@ func _ready() -> void:
 	move_mul = 7.5
 	super._ready()
 	if sim != null:
-		sector_controls.hex_button.tooltip_text = "헥사 격자·교전 규칙 전환 · 3D에서도 유지 (F8)"
 		_build_operation_ui()
 		_update_operation_ui()
-
-
-func _sector_hex_combat_enabled() -> bool:
-	return sector_hex_enabled
 
 
 func operation_briefing() -> Dictionary:
@@ -97,6 +92,7 @@ func operation_briefing() -> Dictionary:
 func _new_battle_sim(seed_id: int, profile: Dictionary) -> BattleSim:
 	if profile.get("rules", {}).is_empty() or not profile.has("combat"):
 		return super._new_battle_sim(seed_id, profile)
+	_extend_sector_field(profile)
 	_restore_garrison_commander(profile)
 	_apply_operation_deployment(profile)
 	profile["sector_operation"] = {
@@ -208,6 +204,10 @@ func sector_select_at(point: Vector2, additive: bool) -> void:
 	selected_facility = ""
 	_context_fleet_id = -1
 	super.sector_select_at(point, additive)
+
+
+func sector_highlighted_site() -> String:
+	return selected_facility
 
 
 func sector_facility_context_at(point: Vector2) -> bool:

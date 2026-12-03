@@ -71,7 +71,7 @@ func _run() -> void:
 	change_scene_to_file(ENTRY)
 	await _frames(6)
 	var menu := _find_button(current_scene, "적벽대전 3D")
-	if not _check(menu != null, "new home menu"):
+	if not _check(menu != null and _has_sector_home_menu(current_scene.screen), "home shows Red Cliffs Defense, Red Cliffs 3D, and Settings"):
 		quit(1)
 		return
 	await _capture("01-home-menu")
@@ -81,18 +81,21 @@ func _run() -> void:
 	if not _check(battle.scene_file_path == SECTOR and battle.sim != null, "mouse click opens sector scene"):
 		quit(1)
 		return
+	# The route injects its own input, including pause commands, in a background test window.
+	battle.presentation.hud.guard.enabled = false
 	await _capture("02-battle-brief")
 	var expected = STANDARD.instantiate()
 	root.add_child(expected)
 	expected.set_process(false)
 	_check(_roster(battle.sim) == _roster(expected.sim), "main roster and commanders match")
 	_check(battle.sim.rs.c.damage == expected.sim.rs.c.damage and battle.sim.rs.c.ship_types == expected.sim.rs.c.ship_types, "damage and ship stats match the standard battle")
-	_check(is_equal_approx(battle.sim.detect.D.view_r, 54.0) and is_equal_approx(battle.sim.detect.D.radar_r, 108.0)
+	_check(is_equal_approx(battle.sim.detect.D.view_r, 48.0) and is_equal_approx(battle.sim.detect.D.radar_r, 72.0)
 		and expected.sim.detect.D.view_r == 150.0 and expected.sim.detect.D.radar_r == 300.0, "only the sector edition uses the shorter visual and scouting ranges")
-	_check(is_equal_approx(battle.sim.salvo.C.weapons.artillery.platforms["SHP-03"].range, 93.6)
+	_check(is_equal_approx(battle.sim.salvo._range_cap(battle.sim.st.flag(0), "artillery"), 24.0)
 		and expected.sim.salvo.C.weapons.artillery.platforms["SHP-03"].range == 260.0, "only the sector edition uses the shorter artillery range")
 	var map := SectorMap.new()
 	var bounds: Vector2 = battle.sim.rs.world
+	_check(bounds == expected.sim.rs.world * 2.0, "sector doubles both dimensions of the original battlefield")
 	var opening: Array = battle.sim.st.fleets
 	_check(opening.all(func(f): return map.lane_clearance(SectorMap.from_battle(f.pos, bounds)) >= 100.0), "all initial fleets are inside the clear cross lanes")
 	var terrain: BattleTerrain = battle.sim.terrain
@@ -123,8 +126,9 @@ func _run() -> void:
 	var recorded_from := [Vector2(721.718, 555.473), Vector2(674.107, 580.161), Vector2(693.551, 568.871)]
 	var recorded_goals := [Vector2(806.214, 597.031), Vector2(758.603, 621.719), Vector2(778.047, 610.429)]
 	var recorded_routes_open := true
+	var center_offset := bounds * 0.25
 	for i in recorded_from.size():
-		recorded_routes_open = recorded_routes_open and terrain.can_traverse(recorded_from[i], recorded_goals[i])
+		recorded_routes_open = recorded_routes_open and terrain.can_traverse(recorded_from[i] + center_offset, recorded_goals[i] + center_offset)
 	_check(recorded_routes_open, "three formerly blocked destinations in the recording now have clear direct routes")
 	var allies_at_start := opening.filter(func(f): return f.side == 0 and f.wait == 0)
 	var enemies_at_start := opening.filter(func(f): return f.side == 1 and f.wait == 0)
@@ -156,26 +160,40 @@ func _run() -> void:
 
 	var approach: BattleSim = battle._prepare_game({}).sim
 	_check_close_approach(approach)
-	_check_hex_weapon_roles(approach)
+	_check_weapon_roles(approach)
+	_check_contact_memory(approach)
 	lifetime.release(approach)
+	_check_estimated_weapon_order(battle, lifetime, "fighter", "fighter")
+	_check_estimated_weapon_order(battle, lifetime, "missile", "artillery")
+	var movement: BattleSim = battle._prepare_game({}).sim
+	_check_formation_movement(movement)
+	lifetime.release(movement)
+	var capacity: BattleSim = battle._prepare_game({}).sim
+	var reinforcement: Dictionary = Organization.load_auto(battle.profile_def, battle.difficulty).foe[0]
+	_check_berth_capacity(capacity, reinforcement)
+	lifetime.release(capacity)
+	var narrow_berth: BattleSim = battle._prepare_game({}).sim
+	_check_narrow_reinforcement_berth(narrow_berth, reinforcement)
+	lifetime.release(narrow_berth)
 
 	var deck = battle.presentation.hud
 	deck.begin_battle()
 	battle.set_process(false)
 	battle.show_sector_extent()
 	await _frames(5)
-	_check(battle.sector_hex_active() and battle.sim.sector_hex_ranges and not battle.cmds.hex_destinations,
-		"2D starts with hex display and combat ranges, and direct navigation")
+	_check(battle.rig.overview and not battle.cmds.hex_destinations,
+		"2D starts with direct navigation")
+	await _check_gameplay_review_fixes(battle)
 	var minimap: RadarScope = deck.radar
 	var map_rect := minimap._map()
 	_check(minimap._w2r(Vector2.ZERO).is_equal_approx(map_rect.position)
 		and minimap._w2r(battle.field()).is_equal_approx(map_rect.end)
 		and minimap._r2w(map_rect.end).is_equal_approx(battle.field()), "sector minimap plots fleets and handles clicks in the background map coordinates")
-	await _check_sector_hex(battle)
+	await _check_continuous_sector(battle)
 	_key(KEY_F8)
 	await _frames()
-	_check(not battle.sector_hex_active() and not battle.sim.sector_hex_ranges and not battle.cmds.hex_destinations,
-		"F8 switches off the 2D hex display and ranges while leaving direct navigation")
+	_check(battle.rig.overview and not battle.cmds.hex_destinations,
+		"F8 leaves 2D and direct navigation active")
 	var overview = battle.sector_controls.overview_button
 	var detail = battle.sector_controls.detail_button
 	_check(battle.view3d.map.visible and overview.visible, "2D sector renders above main battle")
@@ -184,13 +202,15 @@ func _run() -> void:
 	_check_strategic_approaches(battle)
 	_check_satellite_volley_presentation(battle)
 	_check(_map_covers_viewport(battle), "maximum zoom-out fills all four viewport edges")
+	var viewport := root.get_visible_rect().size
+	var original_max_zoom := minf(bounds.x / viewport.x, bounds.y / viewport.y) * 0.5
+	_check(is_equal_approx(battle.cam_z, original_max_zoom * 2.0), "maximum zoom-out fits the expanded battlefield at half the original pixel scale")
 	var overview_center: Vector2 = battle.cam_pos
 	battle.rig.pan(Vector2.ZERO, Vector2(900, 900))
 	_check(_map_covers_viewport(battle), "panning at maximum zoom-out keeps the viewport filled")
 	battle.cam_pos = overview_center
 	battle.rig.update()
 	await _capture("03-sector-overview")
-	await _capture("36-free-space-no-hex")
 
 	var allies: Array = battle.alive(0)
 	var first = allies[1]
@@ -400,7 +420,8 @@ func _run() -> void:
 		_click(dest, MOUSE_BUTTON_RIGHT)
 	await _frames()
 	var actual: Dictionary = battle.sim.command_log.back()
-	_check(battle.sim.command_log.size() == orders + 1 and actual.kind == "move" and actual.point.distance_to(battle.s2w(dest)) < 0.1, "right click issues one move to the exact free-space destination")
+	var clicked: Vector2 = battle.s2w(dest)
+	_check(battle.sim.command_log.size() == orders + 1 and actual.kind == "move" and actual.point.distance_to(clicked) < 0.1, "right click issues one move to the clicked world coordinate")
 	await _capture("10-map-move-order")
 	if _check(deck.undo_bar.visible, "main lower undo panel appears"):
 		var undo: Button = deck.undo_bar._btn
@@ -547,19 +568,15 @@ func _run() -> void:
 	await _frames(6)
 	_check(current_scene.scene_file_path == ENTRY, "main deck returns to home")
 	await _capture("05-returned-home")
-	var original := _find_button(current_scene, "적벽대전 시작")
-	if original:
-		original.pressed.emit()
-		await _frames()
 	var entry = current_scene
-	_check(entry.screen.flow.state == entry.screen.Flow.State.STORY, "original Red Cliffs menu still opens its story")
-	await _capture("22-original-menu")
-	await create_timer(0.30).timeout
-	var back := _find_button(entry, "뒤로 가기")
-	if back:
-		back.pressed.emit()
-	await create_timer(0.30).timeout
-	_check(entry.screen.flow.state == entry.screen.Flow.State.SELECT, "original story still returns to home selection")
+	var settings := _find_button(entry, "설정")
+	if _check(settings != null and _has_sector_home_menu(entry.screen), "returning home restores the three home actions"):
+		_click(settings.get_global_rect().get_center())
+		await _frames()
+		if _check(is_instance_valid(entry.screen._settings_overlay) and not entry.screen.body.visible, "Settings still opens from home"):
+			entry.screen._settings_overlay.closed.emit()
+			await _frames()
+			_check(entry.screen.body.visible and _has_sector_home_menu(entry.screen), "closing Settings restores the three home actions")
 	menu = _find_button(current_scene, "적벽대전 3D")
 	if menu:
 		menu.pressed.emit()
@@ -574,103 +591,214 @@ func _run() -> void:
 		_check(await audio_release.release(self, current_scene), "battle audio and scene release")
 	quit(0 if failures == 0 else 1)
 
-func _check_sector_hex(battle: Node) -> void:
-	const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
+func _has_sector_home_menu(screen: Control) -> bool:
+	return screen.buttons.map(func(button: Button): return button.text) == ["적벽 방어전 · 강하의 마지막 교신", "적벽대전 3D", "설정"]
+
+func _check_gameplay_review_fixes(battle: Node) -> void:
+	var deck = battle.presentation.hud
+	_check(deck._enemy_objective_status()[0] == "적 미확인", "sector opening never reports an empty enemy roster as defeated")
+	await _capture("review-01-enemy-unconfirmed")
+	var contact := BattleViewModel.FleetView.new()
+	contact.side = 1
+	contact.contact = "estimated"
+	battle.fleets.append(contact)
+	var active: bool = deck._enemy_objective_status()[0] == "진행"
+	contact.contact = "lost"
+	_check(active and deck._enemy_objective_status()[0] == "적 미확인", "enemy objective reflects only public contacts during battle")
+	battle.fleets.erase(contact)
+	var outcome: Dictionary = battle.vm.outcome
+	battle.vm.outcome = {"over": true, "win": true, "limited": true}
+	var limited: bool = deck._enemy_objective_status()[0] == "미달성"
+	battle.vm.outcome.limited = false
+	_check(limited and deck._enemy_objective_status()[0] == "완료", "only a full victory completes the enemy defeat objective")
+	battle.vm.outcome = outcome
+
+	var allies: Array = battle.alive(0)
+	deck._clear_log()
+	for fleet in allies.slice(0, 2):
+		battle._had_move[fleet.id] = true
+		battle._last_dest[fleet.id] = fleet.pos
+	var arrivals: Array[String] = []
+	var note_arrival := func(kind: String, text: String, _fleet_id: int):
+		if kind == "arrival":
+			arrivals.append(text)
+	battle.battle_event.connect(note_arrival)
+	battle._note_arrivals()
+	battle.battle_event.disconnect(note_arrival)
+	_check(arrivals.size() == 1 and deck.log_items.size() == 1, "simultaneous fleet arrivals use one communication row")
+	battle._last_dest.clear()
+	battle._had_move.clear()
+	battle._on_event({"kind": "surrender", "sq": allies[1].id})
+	var alert: Control = deck.log_items.back().node
+	for i in 4:
+		battle.add_log("이동 완료", "arrival", null)
+	_check(deck.log_items.size() == 3 and deck.log_items.any(func(entry): return entry.node == alert),
+		"a fleet surrender warning survives a burst of movement messages")
+	if not capture_directory.is_empty() and DisplayServer.get_name() != "headless":
+		await create_timer(0.35).timeout
+		await _capture("review-02-surrender-log")
+	deck._clear_log()
+
+	var overlay = battle.sector_overlay
+	var occupied: Array[Rect2] = [Rect2(0, 0, 240, 65)]
+	var start := Rect2(6, 6, 100, 24)
+	var viewport := Rect2(0, 0, 240, 140)
+	var fallback: Rect2 = overlay._find_free_hud_fleet_label(start, occupied, viewport)
+	_check(fallback.has_area() and fallback.position.y >= occupied[0].end.y + 6.0,
+		"fleet label finds a free row when the left and upper routes are blocked")
+	var fleet: BattleViewModel.FleetView = allies[1]
+	var neighbor: BattleViewModel.FleetView = allies[2]
+	var state: FleetState = battle.sim.st.by_id(fleet.id)
+	var neighbor_state: FleetState = battle.sim.st.by_id(neighbor.id)
+	var old_state_position := state.pos
+	var old_neighbor_state_position := neighbor_state.pos
+	var old_position := fleet.pos
+	var old_previous := fleet.ppos
+	var neighbor_position := neighbor.pos
+	var neighbor_previous := neighbor.ppos
+	var original_selection: Array = battle.selected.duplicate()
+	fleet.pos = battle.s2w(deck.objectives.get_global_rect().get_center())
+	var expected_position := fleet.pos
+	state.pos = expected_position
+	neighbor_state.pos = expected_position
+	fleet.ppos = fleet.tpos + Vector2.ONE
+	neighbor.pos = fleet.pos
+	neighbor.ppos = neighbor.tpos + Vector2.ONE
+	await _frames(3)
+	var label: Rect2 = overlay._hud_fleet_labels.get(fleet.id, Rect2())
+	var next_label: Rect2 = overlay._hud_fleet_labels.get(neighbor.id, Rect2())
+	_check(label.has_area() and next_label.has_area() and not label.intersects(next_label)
+		and label.get_center().distance_to(battle.w2s(fleet.pos)) < 160.0
+		and next_label.get_center().distance_to(battle.w2s(neighbor.pos)) < 160.0,
+		"overlapping fleets behind the right HUD get distinct nearby labels")
+	if label.has_area():
+		_click(label.get_center())
+		await _frames(3)
+	_check(label.has_area() and not deck.objectives.get_global_rect().intersects(label)
+		and battle.selected.has(fleet) and fleet.pos == expected_position and state.pos == expected_position,
+		"fleet behind the right HUD can be found and clicked without moving its marker")
+	await _capture("review-03-hud-fleet-label")
+	var old_camera: Vector2 = battle.cam_pos
+	var old_zoom: float = battle.cam_z
+	var focus_position: Vector2 = battle.field() * 0.5
+	fleet.pos = focus_position
+	battle.cam_z = battle.rig.zoom_for_span(battle.rig.INTERMEDIATE_SPAN)
+	battle.focus_sector_fleet(fleet)
+	var focus_screen: Vector2 = battle.w2s(focus_position)
+	_check(focus_screen.y > battle.sector_controls.get_global_rect().end.y
+		and focus_screen.y < deck.info.get_global_rect().position.y,
+		"2D fleet focus fits between the top controls and commander panel")
+	var contacts: Array[BattleViewModel.FleetView] = []
+	for offset in [Vector2(-80, 0), Vector2(-45, 0), Vector2(220, 0)]:
+		var foe := BattleViewModel.FleetView.new()
+		foe.side = 1
+		foe.contact = "confirmed"
+		foe.pos = battle.s2w(focus_screen + offset)
+		foe.ppos = foe.pos + Vector2.ONE
+		foe.tpos = foe.pos
+		contacts.append(foe)
+	var clusters: Array = overlay._enemy_label_clusters(contacts)
+	_check(clusters.size() == 2 and clusters[0].size() == 2 and clusters[1].size() == 1,
+		"compact enemy labels group neighboring contacts and retain separated contacts")
+	state.out = "surrender"
+	state.dead = true
+	var view := BattleViewModel.new()
+	view.apply(battle.sim.projection(0))
+	_check(view.by_id[state.id].dead and view.by_id[state.id].out == "surrender",
+		"fleet card retains the public surrender state after loss")
+	state.out = ""
+	state.dead = false
+	battle.cam_z = old_zoom
+	battle.cam_pos = old_camera
+	battle.rig.clamp_cam()
+	battle.selected.assign(original_selection)
+	battle.refresh_panel()
+	fleet.pos = old_position
+	fleet.ppos = old_previous
+	neighbor.pos = neighbor_position
+	neighbor.ppos = neighbor_previous
+	state.pos = old_state_position
+	neighbor_state.pos = old_neighbor_state_position
+	await _frames(3)
+	_check(not overlay._hud_fleet_labels.has(fleet.id), "fleet label disappears after the marker returns to the visible map")
+
+func _check_continuous_sector(battle: Node) -> void:
 	var full_zoom: float = battle.cam_z
-	var full_result := _hex_combat_probe(battle.sim)
+	var full_result := _combat_range_probe(battle.sim)
+	_check(full_result.all(func(entry): return entry), "weapon boundaries check actual and estimated aim coordinates without changing the public contact")
 	var fleet_state: FleetState = battle.sim.st.flag(0)
 	var fleet_position := fleet_state.pos
-	var grid_scale: float = battle.sector_overlay.hex_scale()
-	var grid := BattleCommands.HexRules
 	var fleet_view = battle.by_id(fleet_state.id)
-	var cell := grid.cell(fleet_position / grid_scale)
-	var cell_center := grid.center(cell) * grid_scale
-	_check(is_equal_approx(grid.WIDTH * grid_scale, CombatHex.CELL_DISTANCE)
-		and CombatHex.cell(fleet_position) == cell, "2D visible hexes use the same spacing and coordinates as combat range cells")
-	_check(full_result.size() == 8 and full_result.all(func(entry): return entry), "2D limits all weapons to one hex and preserves three detection cases")
 	var tested_zooms: Array[float] = []
-	var markers_fit := true
-	var fleet_stays_in_cell := true
+	var marker_matches_position := true
+	var marker_width_fixed := true
 	var combat_unchanged := true
-	var marker_ratio_fixed := true
 	var roster_counts: Array[int] = []
 	var near_2d: float = battle.rig.zoom_for_span(battle.rig.TILT_SPAN) * 1.08
 	for factor: float in [1.0, 0.68, 0.58, near_2d / (full_zoom * 0.68 * 0.58), 2.0, full_zoom / near_2d]:
-		battle.sector_controls._zoom_map(battle.w2s(cell_center), factor)
+		battle.sector_controls._zoom_map(battle.w2s(fleet_position), factor)
 		tested_zooms.append(battle.cam_z)
 		var area: Rect2 = battle.sector_overlay.fleet_area(fleet_view)
 		var displayed_position: Vector2 = battle.s2w(area.get_center())
-		fleet_stays_in_cell = fleet_stays_in_cell and fleet_state.pos == fleet_position and displayed_position.distance_to(cell_center) < 0.05
-		fleet_stays_in_cell = fleet_stays_in_cell and is_equal_approx(battle.sector_overlay.hex_scale(), grid_scale)
+		marker_matches_position = marker_matches_position and fleet_state.pos == fleet_position and displayed_position.distance_to(fleet_position) < 0.05
 		var roster: int = battle.rig.roster_count()
 		roster_counts.append(roster)
 		var radius: float = battle.sector_overlay.fleet_marker.marker_radius(battle.sector_overlay._map_marker_scale(roster), roster)
-		var cell_width: float = grid.WIDTH * grid_scale / battle.cam_z
-		marker_ratio_fixed = marker_ratio_fixed and is_equal_approx(radius * 2.0 / cell_width, 0.60)
-		for corner: Vector2 in [Vector2(-radius, -radius), Vector2(radius, -radius), Vector2(-radius, radius), Vector2(radius, radius)]:
-			var world_corner: Vector2 = battle.s2w(area.get_center() + corner)
-			markers_fit = markers_fit and grid.cell(world_corner / grid_scale) == cell
-		combat_unchanged = combat_unchanged and _hex_combat_probe(battle.sim) == full_result
+		marker_width_fixed = marker_width_fixed and is_equal_approx(radius * 2.0 * battle.cam_z, 14.4)
+		combat_unchanged = combat_unchanged and _combat_range_probe(battle.sim) == full_result
 	_check(tested_zooms.min() < full_zoom and is_equal_approx(tested_zooms.back(), full_zoom) and combat_unchanged,
-		"2D combat and detection hex limits are independent of zoom in and out")
-	_check(fleet_stays_in_cell and markers_fit, "2D fleet display and selection square fit the same world hex across zooms")
-	_check(marker_ratio_fixed and tested_zooms.min() <= near_2d * 1.01,
-		"2D hex fleet image keeps the same width ratio from overview to close zoom and back")
+		"weapon and detection boundaries stay fixed through 2D zoom")
+	_check(marker_matches_position and marker_width_fixed, "2D markers center on fleet coordinates and retain their world width")
 	_check(roster_counts.front() == 0 and roster_counts.max() == 8 and roster_counts.back() == 0,
-		"2D hex fleet image adds representative hulls on zoom in and removes them on zoom out")
+		"2D fleet markers add representative hulls at closer zoom")
+
 	battle.show_sector_extent()
 	await _frames()
-	var checkbox: CheckBox = battle.sector_controls.hex_lines_checkbox
-	_check(checkbox.is_visible_in_tree() and checkbox.button_pressed and battle.sector_hex_lines_visible(),
-		"2D grid-lines checkbox starts checked")
-	_click(checkbox.get_global_rect().get_center())
-	await _frames()
-	_check(not checkbox.button_pressed and not battle.sector_hex_lines_visible()
-		and battle.sector_hex_active() and battle.sim.sector_hex_ranges, "hiding lines leaves 2D hex ranges active")
-	await _capture("79-2d-hex-lines-hidden")
-	var hex := BattleCommands.HexRules
 	var fleet = battle.alive(0)[0]
 	var state: FleetState = battle.sim.st.by_id(fleet.id)
-	var original_move: Vector2 = state.move_to
+	var original_move := state.move_to
 	var selection: Array = battle.selected.duplicate()
 	battle.selected.assign([fleet])
-	var origin: Vector2 = fleet.pos
-	var scale: float = battle.sector_overlay.hex_scale()
-	var initial_width: float = hex.WIDTH * scale / battle.cam_z
-	var destination := Vector2.INF
-	var start := hex.cell(origin / scale)
-	for direction in hex.NEIGHBORS:
-		var center: Vector2 = hex.center(start + direction * 5) * scale
-		var point := center + Vector2(2, -1)
-		var on_screen: Vector2 = battle.w2s(point)
-		if root.get_visible_rect().grow(-80).has_point(on_screen) and not battle.sector_controls._over_hud(on_screen) and battle._hit_fleet(on_screen) == null:
-			if battle.sim.terrain.can_traverse(origin, center):
-				destination = point
-				break
-	var reachable := _check(destination.is_finite(), "2D has a clear, off-center destination across several cells")
-	_click(checkbox.get_global_rect().get_center())
-	await _frames()
-	_check(checkbox.button_pressed and battle.sector_hex_lines_visible(), "checking the box restores the grid lines")
-	if reachable:
+	var point := _free_move_point(battle)
+	if _check(point.is_finite(), "2D has a clear free-space move target"):
+		point += Vector2(0.137, 0.269)
+		var destination: Vector2 = battle.s2w(point)
 		var before: int = battle.sim.command_log.size()
-		var center: Vector2 = hex.center(hex.cell(destination / scale)) * scale
-		_click(battle.w2s(destination), MOUSE_BUTTON_RIGHT)
+		_click(point, MOUSE_BUTTON_RIGHT)
 		var command: Dictionary = battle.sim.command_log.back()
-		_check(battle.sim.command_log.size() == before + 1 and command.kind == "move" and command.point.distance_to(center) < 0.05
-			and state.has_move and state.move_to.distance_to(center) < 0.05 and battle.marker.pos == command.point and state.route.is_empty(),
-			"2D right click places the direct destination and its marker at the clicked hex center")
-	await _capture("74-sector-hex")
+		_check(battle.sim.command_log.size() == before + 1 and command.kind == "move"
+			and command.point.distance_to(destination) < 0.05 and state.has_move
+			and state.move_to.distance_to(destination) < 0.05 and battle.marker.pos == command.point
+			and battle.marker.get("sector_move", false) and state.route.is_empty(),
+			"right click uses the same continuous point for the order, marker and destination")
+	await _capture("74-sector-continuous-2d")
 	var logged: int = battle.sim.command_log.size()
 	var pending_destination := state.move_to
+	var pending_route := state.route.duplicate()
 	battle.order_move(Vector2(-900, -900))
-	_check(battle.sim.command_log.size() == logged and state.move_to == pending_destination, "2D rejects a destination outside the navigable field")
+	_check(battle.sim.command_log.size() == logged and state.move_to == pending_destination,
+		"2D rejects a destination outside the navigable field")
+	var blocked := Vector2.INF
+	for polygon: PackedVector2Array in battle.sim.terrain.navigation_blockers():
+		if polygon.size() < 3:
+			continue
+		var candidate := (polygon[0] + polygon[1] + polygon[2]) / 3.0
+		if not battle.sim.terrain.can_traverse(candidate, candidate):
+			blocked = candidate
+			break
+	if _check(blocked.is_finite(), "navigation contains a blocked destination"):
+		battle.order_move(blocked)
+		_check(battle.sim.command_log.size() == logged and state.move_to == pending_destination,
+			"blocked terrain preserves the existing route")
+
 	battle.show_sector_detail()
 	battle.rig.advance(0.33)
 	await _frames()
 	_key(KEY_F8)
-	_check(not battle.sim.sector_hex_ranges and is_equal_approx(state.ranges.get("line_fire", 0.0), 64.8)
-		and not battle.cmds.hex_destinations and not battle.sector_controls.hex_button.visible and not checkbox.visible and state.move_to == pending_destination,
-		"3D hides hex controls and preserves an existing move")
+	_check(not battle.rig.overview and _combat_range_probe(battle.sim) == full_result
+		and is_equal_approx(state.ranges.get("line_fire", 0.0), 24.0)
+		and state.move_to == pending_destination and state.route == pending_route,
+		"3D preserves the move, route and continuous combat boundaries")
 	_check(not battle.view3d.map.visible and battle.view3d.terrain.visible, "3D replaces the live 2D map with terrain")
 	await _capture("75-sector-3d-background")
 	battle.show_sector_intermediate()
@@ -679,18 +807,13 @@ func _check_sector_hex(battle: Node) -> void:
 	var map = battle.view3d.map
 	_check(map.visible and map.zoom > 0.65 and map.get_parent() == battle.sector_overlay,
 		"zoomed 2D map draws at the live scale on the canvas")
-	_check(not battle.cmds.hex_destinations and battle.sim.sector_hex_ranges
-		and is_equal_approx(state.ranges.get("line_fire", 0.0), 24.0), "2D restores its hex setting and weapon range")
-	var detail_width: float = hex.WIDTH * battle.sector_overlay.hex_scale() / battle.cam_z
-	_check(detail_width > initial_width and is_equal_approx(battle.sector_overlay.hex_scale(), scale),
-		"2D hex grows on screen while keeping its world width")
+	_check(_combat_range_probe(battle.sim) == full_result and state.move_to == pending_destination,
+		"returning to 2D preserves continuous combat boundaries and the route")
 	await _capture("76-sector-live-2d")
 	battle.cam_pos = SectorMap.to_battle(SectorMap.RELOCATED_SYSTEMS["SYS 05"], battle.field())
 	battle.rig.clamp_cam()
-	battle.toggle_sector_hex()
 	await _frames()
 	await _capture("77-sector-system-detail")
-	battle.toggle_sector_hex()
 	battle.sim.issue(BattleSim.command(0, [fleet.id], "stop"))
 	state.move_to = original_move
 	battle._pump()
@@ -699,35 +822,64 @@ func _check_sector_hex(battle: Node) -> void:
 	battle.show_sector_extent()
 	await _frames()
 
-func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
-	const Rules := preload("res://scripts/sector/sector_combat_hex.gd")
+func _combat_range_probe(sim: BattleSim) -> Array[bool]:
 	var results: Array[bool] = []
 	var target := sim.st.flag(1)
 	var original_target := target.pos
 	var stored: Dictionary = sim.detect.contacts[0].get(target.id, {})
-	sim.detect.contacts[0].erase(target.id)
-	var origin := Rules.Grid.center(Vector2i(8, 8)) * (Rules.CELL_DISTANCE / Rules.Grid.WIDTH)
 	var ally_fleets := sim.st.fleets.filter(func(fleet): return fleet.side == 0)
-	var expected := {"line_fire": 1, "intercept": 1, "torpedo": 1, "artillery": 1, "fighter": 1}
-	for category in expected:
+	var origin := Vector2(319.125, 361.625)
+	for category: String in ["line_fire", "intercept", "torpedo", "artillery", "fighter"]:
 		var sources := ally_fleets.filter(func(fleet): return not sim.salvo.platforms(fleet, category).is_empty())
 		var source: FleetState = ally_fleets.front() if sources.is_empty() else sources.front()
 		var original_equipment := source.equip
+		var original_stages := source.stages
 		if sources.is_empty() and category == "torpedo":
 			source.equip = "FAST-EQ-TORPEDO"
+			var craft: String = sim.salvo.C.fast_craft.ship_type_id
+			var craft_source := ally_fleets.filter(func(fleet): return fleet.stages.has(craft))
+			if not craft_source.is_empty():
+				source.stages = craft_source.front().stages
 		var original_position := source.pos
 		var original_heading := source.heading
-		source.pos = origin
-		source.heading = 0.0
-		var cells: int = expected[category]
-		target.pos = origin + Vector2.RIGHT * (cells * Rules.CELL_DISTANCE)
-		var accepted := not sim.salvo.qualifying(source, category, target).is_empty()
-		target.pos += Vector2.RIGHT * Rules.CELL_DISTANCE
-		results.append(accepted and sim.salvo.qualifying(source, category, target).is_empty())
+		for heading: Vector2 in [Vector2.RIGHT, Vector2.DOWN, Vector2(0.6, 0.8)]:
+			source.pos = origin if heading == Vector2.RIGHT else origin + Vector2(100.375, 49.125)
+			source.heading = heading.angle()
+			var boundary := 23.98 if heading.x != 0.0 and heading.y != 0.0 else 24.0
+			target.pos = source.pos + heading * boundary
+			var seen_position := target.pos
+			sim.detect.contacts[0][target.id] = {"state": "estimated", "pos": seen_position, "conf_bp": 7500, "err_r": 8.0, "seen": sim.st.tick}
+			var accepted := not sim.salvo.qualifying(source, category, target).is_empty()
+			var public_contact := BattleProjection.contact(sim, {
+				"id": target.id, "state": "estimated", "pos": seen_position, "err_r": 8.0, "conf_bp": 7500})
+			target.pos = source.pos + heading * 24.02
+			var public_projection: Dictionary = sim.projection(0)
+			var unchanged: bool = public_projection.squadrons.has(public_contact)
+			var real_position_rejected := sim.salvo.qualifying(source, category, target).is_empty()
+			sim.detect.contacts[0][target.id].pos = target.pos
+			target.pos = seen_position
+			var aim_rejected := sim.salvo.qualifying(source, category, target).is_empty()
+			sim.detect.contacts[0].erase(target.id)
+			var hidden_rejected := sim.salvo.qualifying(source, category, target).is_empty()
+			results.append(accepted and unchanged and real_position_rejected and aim_rejected and hidden_rejected)
 		source.pos = original_position
 		source.heading = original_heading
 		source.equip = original_equipment
-	for support in ["ordinary", "equipped", "skill"]:
+		source.stages = original_stages
+	var arc_source: FleetState = ally_fleets.filter(func(fleet): return not sim.salvo.platforms(fleet, "line_fire").is_empty()).front()
+	var original_arc_position := arc_source.pos
+	var original_arc_heading := arc_source.heading
+	arc_source.pos = origin
+	arc_source.heading = PI
+	target.pos = origin + Vector2(20, 0)
+	sim.detect.contacts[0][target.id] = {"state": "confirmed", "pos": target.pos, "conf_bp": 10000, "err_r": 0.0, "seen": sim.st.tick}
+	results.append(sim.salvo.qualifying(arc_source, "line_fire", target).is_empty())
+	target.pos = origin
+	results.append(not sim.salvo.qualifying(arc_source, "line_fire", target).is_empty())
+	sim.detect.contacts[0].erase(target.id)
+	arc_source.pos = original_arc_position
+	arc_source.heading = original_arc_heading
+	for support: String in ["ordinary", "electronic", "equipped", "skill"]:
 		var source: FleetState = ally_fleets.front()
 		var original_position := source.pos
 		var original_equipment := source.equip
@@ -735,16 +887,22 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 		var original_fx := source.fx
 		source.stages = original_stages.duplicate()
 		source.stages.erase("SHP-06")
-		source.equip = "FAST-EQ-RECON" if support == "equipped" else ""
+		source.equip = ""
+		source.fx = []
+		if support == "electronic":
+			source.stages["SHP-06"] = [1, 0, 0, 0]
+		if support == "equipped":
+			source.equip = "FAST-EQ-RECON"
+			source.stages[sim.salvo.C.fast_craft.ship_type_id] = [1, 0, 0, 0]
 		if support == "skill":
 			source.fx = [{"e": {"reveal_radius": 168, "reveal_orders": true}}]
 		source.pos = origin
-		var cells := 2 if support == "ordinary" else 3
-		target.pos = origin + Vector2.RIGHT * (cells * Rules.CELL_DISTANCE)
-		var accepted := sim.detect.in_view(source, target)
+		var radius := 48.0 if support == "ordinary" else 72.0
+		target.pos = origin + Vector2.RIGHT * radius
+		var accepted := sim.detect.view_range(source) == radius and sim.detect.in_view(source, target)
 		if support == "skill":
 			accepted = accepted and sim.skills.reveals(source.side, target) and sim.skills.reveals(source.side, target, true)
-		target.pos += Vector2.RIGHT * Rules.CELL_DISTANCE
+		target.pos += Vector2.RIGHT * 0.02
 		results.append(accepted and not sim.detect.in_view(source, target) and sim.detect.score(1000, source, target) < 0
 			and (support != "skill" or not sim.skills.reveals(source.side, target, true)))
 		source.pos = original_position
@@ -756,54 +914,364 @@ func _hex_combat_probe(sim: BattleSim) -> Array[bool]:
 		sim.detect.contacts[0][target.id] = stored
 	return results
 
-func _check_hex_weapon_roles(sim: BattleSim) -> void:
-	var baseline: Dictionary = sim.salvo.C.weapons.duplicate(true)
-	var original_hold: float = sim.rs.rt("range_band_hold.engagement_distance")
-	sim.set_sector_hex_ranges(true)
-	var weapons: Dictionary = sim.salvo.C.weapons
-	_check(weapons.intercept.base_damage == 100 and weapons.intercept.shot.energy < weapons.line_fire.shot.energy
-		and weapons.line_fire.base_damage > weapons.intercept.base_damage and weapons.artillery.base_accuracy_bp == 9000
-		and weapons.fighter.base_damage > weapons.line_fire.base_damage, "hex weapon stats support rail sustained fire, heavy laser, precision missiles and fighter damage")
-	_check(float(sim.rs.rt("range_band_hold.engagement_distance")) < 24.0 and float(sim.cai.A.factions.cao_cao.standoff) < 24.0,
-		"hex AI closes far enough for the one-cell weapon range")
+func _check_contact_memory(sim: BattleSim) -> void:
 	var source := sim.st.flag(0)
 	var target := sim.st.flag(1)
-	var outgoing := {"src": source, "tgt": target, "cat": "fighter", "n": 4.0, "dmg": 180.0, "hit": true,
+	var origin := Vector2(320.125, 480.625)
+	for fleet: FleetState in sim.st.fleets:
+		if fleet.side == 0:
+			fleet.pos = origin + Vector2(0, 200)
+	source.pos = origin
+	source.out = ""
+	source.fx.clear()
+	source.equip = ""
+	source.stages.erase("SHP-06")
+	target.pos = origin + Vector2(48, 0)
+	sim.detect._eval(0)
+	_check(sim.detect.state(0, target.id) == "confirmed", "contact evaluation confirms a target exactly at ordinary detection range")
+	var last_fix := target.pos
+	target.pos += Vector2(0.02, 0)
+	sim.st.tick += 1
+	sim.detect._eval(0)
+	var estimate: Dictionary = sim.detect.rec(0, target.id)
+	_check(estimate.get("state") == "estimated" and estimate.get("pos") == last_fix,
+		"beyond detection range the estimated contact keeps its last observed point")
+	var memory := BattleRules.ticks(float(sim.detect.D.memory_s), sim.st.hz)
+	var lost := BattleRules.ticks(float(sim.detect.D.lost_s), sim.st.hz)
+	sim.st.tick += memory
+	sim.detect._eval(0)
+	_check(sim.detect.state(0, target.id) == "lost" and not sim.detect.can_target(0, target.id),
+		"lost contacts cannot be targeted")
+	sim.st.tick += lost
+	sim.detect._eval(0)
+	_check(sim.detect.rec(0, target.id).is_empty(), "expired contacts are removed")
+
+func _set_berth_traveler(fleet: FleetState, origin: Vector2, destination: Vector2, group := 0) -> void:
+	fleet.pos = origin
+	fleet.heading = (destination - origin).angle()
+	fleet.speed = 100.0
+	fleet.has_move = true
+	fleet.moving = true
+	fleet.move_grp = group
+	fleet.move_to = destination
+	fleet.route.clear()
+	fleet.target_id = -1
+	fleet.strafe = true
+	fleet.control = "direct"
+
+func _check_berth_capacity(sim: BattleSim, reinforcement: Dictionary) -> void:
+	_check(sim._respects_berth_capacity({}), "opening positions respect the two-fleet berth capacity")
+	var allies := sim.st.alive(0)
+	var anchor: FleetState = allies[0]
+	var moving: FleetState = allies[1]
+	var runner: FleetState = allies[2]
+	var wing: FleetState = allies[3]
+	var enemy: FleetState = sim.st.flag(1)
+	var center := BattleRules.quant_v(sim.rs.world * 0.5 + Vector2(0.137, 0.269))
+	var approach := center - Vector2(26, 0)
+	var exit_point := center + Vector2(30, 0)
+	var terrain := sim.terrain
+	sim.terrain = null
+	for fleet: FleetState in sim.st.fleets:
+		fleet.pos = center + Vector2(float(fleet.id) * 20, 100)
+		fleet.has_move = false
+		fleet.moving = false
+	anchor.pos = center
+	enemy.pos = center + Vector2(9, 0)
+	enemy.wait = 0
+	moving.pos = approach
+	runner.pos = center - Vector2(0, 80)
+	wing.pos = center + Vector2(0, 80)
+	_check(sim._respects_berth_capacity({}), "nearby stationary fleets from opposite sides share two berths")
+	_check(not sim._respects_berth_capacity({moving.id: center + Vector2(18, 0)}),
+		"overlap around the middle berth blocks the third fleet even when both ends are separate")
+	enemy.pos = center - Vector2(12, 0)
+	_check(not sim._respects_berth_capacity({moving.id: center + Vector2(12, 0)})
+		and sim._respects_berth_capacity({moving.id: center + Vector2(12.02, 0)}),
+		"the berth includes the twelve-unit boundary and excludes points just beyond it")
+	sim.apply(BattleSim.command(0, [moving.id], "place", -1, center))
+	_check(moving.pos == approach and sim.drain_events().any(func(event): return event.kind == "rejected" and event.value == "hex_capacity"),
+		"placement at a full mixed-side berth is rejected")
+
+	_set_berth_traveler(moving, approach, center)
+	moving.route.assign([exit_point])
+	var crossed := false
+	for tick in BattleRules.ticks(8.0, sim.st.hz):
+		sim._fleet_phase(false)
+		if not crossed and moving.pos.distance_to(center) < 2.0:
+			crossed = true
+			moving.control = "delegate"
+			_set_berth_traveler(wing, center + Vector2(0, 75), center + Vector2(0, 95))
+			var destinations: Array = [moving.move_to, wing.move_to]
+			sim.issue(BattleSim.command(0, [moving.id, wing.id], "stop"))
+			_check(moving.has_move and wing.has_move and moving.control == "delegate"
+				and destinations == [moving.move_to, wing.move_to]
+				and sim.drain_events().any(func(event): return event.kind == "rejected" and event.value == "hex_capacity"),
+				"a full berth rejects the whole group stop and preserves movement and delegated control")
+			moving.control = "direct"
+		if not moving.has_move:
+			break
+	_check(crossed and not moving.has_move and moving.pos.distance_to(exit_point) < 0.08,
+		"an intermediate waypoint may pass through a full berth")
+
+	_set_berth_traveler(moving, center + Vector2(0, -6), center)
+	_set_berth_traveler(runner, center + Vector2(0, 6), center)
+	for tick in BattleRules.ticks(3.0, sim.st.hz):
+		sim.st.tick += 1
+		sim._fleet_phase(false)
+	var held_at := moving.pos
+	_check(moving.has_move and runner.has_move and moving.move_to == center and runner.move_to == center
+		and sim._waiting_for_berth.has(moving.id) and sim._waiting_for_berth.has(runner.id)
+		and sim._berth_holds.has(moving.id) and sim._respects_berth_capacity({}),
+		"displaced fleets hold valid nearby berths while retaining their original destination")
+	sim._sector_formation_args = {"keep_group_route": true}
+	sim._bundle_layout([moving, runner], moving.formation_id)
+	sim._sector_formation_args.clear()
+	_check(moving.move_to == center and moving.pos == held_at and sim._waiting_for_berth.has(moving.id),
+		"group formation change preserves a waiting order when it keeps the route")
+	# Give the higher ID an earlier request, then free exactly one slot.
+	var first: FleetState = moving if moving.id > runner.id else runner
+	var second: FleetState = runner if first == moving else moving
+	sim._waiting_for_berth[first.id] = sim.st.tick - 2
+	sim._waiting_for_berth[second.id] = sim.st.tick - 1
+	enemy.pos = approach - Vector2(40, 0)
+	sim._reserve_arrivals()
+	_check(sim._berth_reservations.get(first.id) == center and not sim._berth_reservations.has(second.id),
+		"the oldest waiting request claims the next slot before a lower fleet ID")
+	for tick in BattleRules.ticks(3.0, sim.st.hz):
+		sim.st.tick += 1
+		sim._fleet_phase(false)
+	_check(not first.has_move and first.pos.distance_to(center) < 0.08 and second.has_move and second.move_to == center,
+		"the reserved fleet reaches the exact requested point and the next fleet stays queued")
+
+	for fleet: FleetState in [moving, runner, wing]:
+		sim._release_berth(fleet.id)
+	_set_berth_traveler(moving, center + Vector2(0, -6), center, 821)
+	_set_berth_traveler(runner, center + Vector2(0, 6), center + Vector2(0, 45), 821)
+	_set_berth_traveler(wing, center + Vector2(6, 0), center)
+	sim._reserve_arrivals()
+	var group_wins := mini(moving.id, runner.id) < wing.id
+	_check(sim._berth_reservations.has(moving.id) == group_wins
+		and sim._berth_reservations.has(runner.id) == group_wins
+		and sim._berth_reservations.has(wing.id) != group_wins,
+		"same-tick group and individual arrivals use the lowest fleet ID and reserve the entire group")
+	if group_wins:
+		# Let the individual wait first. The group must not keep its free destination when the contested one fails.
+		for fleet: FleetState in [moving, runner, wing]:
+			sim._release_berth(fleet.id)
+		sim._waiting_for_berth[wing.id] = sim.st.tick - 1
+		sim._reserve_arrivals()
+		_check(sim._berth_reservations.has(wing.id)
+			and not sim._berth_reservations.has(moving.id) and not sim._berth_reservations.has(runner.id)
+			and runner.move_to == center + Vector2(0, 45),
+			"an older individual request blocks the whole later group without changing its destination")
+
+	for fleet: FleetState in [moving, runner, wing]:
+		sim._release_berth(fleet.id)
+	wing.has_move = false
+	wing.moving = false
+	wing.pos = center + Vector2(0, 95)
+	enemy.pos = center
+	var clear_final := center + Vector2(0, 45)
+	_set_berth_traveler(moving, clear_final + Vector2(-6, 0), clear_final, 824)
+	_set_berth_traveler(runner, center + Vector2(-50, 0), center + Vector2(-30, 0), 824)
+	runner.route.assign([center])
+	sim._reserve_arrivals()
+	_check(not sim._berth_reservations.has(moving.id) and not sim._berth_reservations.has(runner.id)
+		and moving.has_move and moving.move_to == clear_final and runner.route == [center],
+		"a group cannot partially reserve a berth while another member is en route to a full destination")
+	enemy.pos = approach - Vector2(40, 0)
+
+	for fleet: FleetState in [moving, runner, wing]:
+		sim._release_berth(fleet.id)
+		fleet.has_move = false
+		fleet.moving = false
+		fleet.pos = center + Vector2((float(fleet.id) + 2) * 20, -100)
+	var fixture := BerthTerrain.new({})
+	fixture.open_points.assign([center])
+	sim.terrain = fixture
+	var definition := reinforcement.duplicate(true)
+	definition.merge({"x": center.x, "y": center.y, "flag": false}, true)
+	sim._reinf_def = [definition, definition.duplicate(true)]
+	var size := sim.st.fleets.size()
+	sim.debug_spawn_reinf()
+	_check(not sim.st.reinf and sim.st.fleets.size() == size, "one available berth cannot partially spawn a two-fleet reinforcement")
+	fixture.open_points.append(center + Vector2(18, 0))
+	sim.debug_spawn_reinf()
+	_check(sim.st.reinf and sim.st.fleets.size() == size + 2 and sim._respects_berth_capacity({})
+		and sim.st.fleets[size].pos == center and sim.st.fleets[size + 1].pos == center + Vector2(18, 0),
+		"a reinforcement retry spawns the complete roster once with a nearby open berth")
+	sim.terrain = terrain
+
+func _check_narrow_reinforcement_berth(sim: BattleSim, reinforcement: Dictionary) -> void:
+	var origin := BattleRules.quant_v(sim.rs.world * 0.5)
+	var pocket := Rect2(origin + Vector2(16.5, 2.5), Vector2(1.0, 1.0))
+	var extent := sim.rs.world
+	var obstacles := [
+		Rect2(Vector2.ZERO, Vector2(pocket.position.x, extent.y)),
+		Rect2(Vector2(pocket.end.x, 0), Vector2(extent.x - pocket.end.x, extent.y)),
+		Rect2(Vector2(pocket.position.x, 0), Vector2(pocket.size.x, pocket.position.y)),
+		Rect2(Vector2(pocket.position.x, pocket.end.y), Vector2(pocket.size.x, extent.y - pocket.end.y)),
+	]
+	var blockers: Array = []
+	for region: Rect2 in obstacles:
+		var vertices: Array = []
+		for point: Vector2 in [region.position, Vector2(region.end.x, region.position.y), region.end, Vector2(region.position.x, region.end.y)]:
+			var normalized := point / extent
+			vertices.append([normalized.x, normalized.y])
+		blockers.append(vertices)
+	sim.terrain = BattleTerrain.new({"movement_field": {"navigation": {"blocked": blockers}}}, extent)
+	var definition := reinforcement.duplicate(true)
+	definition.merge({"x": origin.x, "y": origin.y, "flag": false}, true)
+	sim._reinf_def = [definition]
+	var fleet_count := sim.st.fleets.size()
+	_check(sim.terrain.can_traverse(pocket.get_center(), pocket.get_center())
+		and not sim.terrain.can_traverse(origin, origin), "terrain fixture leaves only an off-angle open pocket")
+	sim.debug_spawn_reinf()
+	_check(sim.st.reinf and sim.st.fleets.size() == fleet_count + 1
+		and pocket.has_point(sim.st.fleets[fleet_count].pos),
+		"reinforcements can find a navigable pocket between fixed radial samples")
+
+func _check_estimated_weapon_order(battle: Node, lifetime: GDScript, kind: String, weapon: String) -> void:
+	var public_replies: Array[Array] = []
+	var readied: Array[bool] = []
+	var shots_per_range: Array[int] = []
+	var charges_used: Array[int] = []
+	for real_distance: float in [23.0, 25.0]:
+		seed(645112)
+		var sim: BattleSim = battle._prepare_game({}).sim
+		var sources := sim.st.alive(0).filter(func(fleet): return not sim.salvo.platforms(fleet, weapon).is_empty())
+		if not _check(not sources.is_empty(), "scenario has an eligible %s source" % kind):
+			lifetime.release(sim)
+			return
+		var source: FleetState = sources.front()
+		var target := sim.st.flag(1)
+		source.pos = Vector2(540.125, 520.625)
+		source.heading = 0.0
+		target.pos = source.pos + Vector2(real_distance, 0)
+		sim.detect.contacts[0].clear()
+		sim.detect.contacts[0][target.id] = {"state": "estimated", "pos": source.pos + Vector2(20, 0),
+			"seen": sim.st.tick, "conf_bp": 7500, "err_r": 8.0}
+		for fleet: FleetState in sim.st.fleets:
+			for category: String in fleet.next_fire:
+				fleet.next_fire[category] = 100000
+		var charges: int = source.wch[weapon]
+		sim.drain_events()
+		sim.issue(BattleSim.command(0, [source.id], kind, target.id if kind == "fighter" else -1))
+		public_replies.append(sim.drain_events_for(0))
+		readied.append(source.next_fire[weapon] == sim.st.tick and source.wch[weapon] == charges)
+		sim.salvo.step()
+		var shots := sim.drain_events_for(0).filter(func(event):
+			return event.kind == "salvo" and event.sq == source.id and event.other == target.id and event.value.cat == weapon)
+		shots_per_range.append(shots.size())
+		charges_used.append(charges - int(source.wch[weapon]))
+		lifetime.release(sim)
+	_check(public_replies[0] == public_replies[1] and not public_replies[0].is_empty()
+		and public_replies[0].any(func(event): return event.kind == "say" and event.value == kind)
+		and not public_replies[0].any(func(event): return event.kind == "rejected") and readied == [true, true],
+		"the same estimated %s target produces the same public acceptance and readiness at real distances 23 and 25" % kind)
+	_check(shots_per_range == [1, 0] and charges_used == [1, 0],
+		"%s resolution fires and spends a charge only for the real target inside range" % kind)
+
+class BerthTerrain extends BattleTerrain:
+	var open_points: Array[Vector2] = []
+
+	func can_traverse(from: Vector2, to: Vector2) -> bool:
+		return open_points.has(from) and open_points.has(to)
+
+func _fighter_shot(sim: BattleSim, source: FleetState, target: FleetState, strength: float) -> Dictionary:
+	return {"src": source, "tgt": target, "cat": "fighter", "n": strength, "dmg": 180.0, "hit": true,
 		"acc": 7000, "band": "engagement", "wband": "engagement", "sector": "front", "eid": sim.st.new_event_id()}
-	var incoming := {"src": target, "tgt": source, "cat": "fighter", "n": 2.0, "dmg": 180.0, "hit": true,
-		"acc": 7000, "band": "engagement", "wband": "engagement", "sector": "front", "eid": sim.st.new_event_id()}
+
+func _check_weapon_roles(sim: BattleSim) -> void:
+	var weapons: Dictionary = sim.salvo.C.weapons
+	_check(weapons.intercept.base_damage == 100 and weapons.line_fire.base_damage == 150
+		and weapons.line_fire.shot.energy == 20 and weapons.line_fire.shot.heat == 30
+		and weapons.artillery.base_accuracy_bp == 9000 and weapons.fighter.base_damage == 180,
+		"sector weapon roles retain the configured rail, laser, missile and fighter balance")
+	_check(float(sim.rs.rt("range_band_hold.engagement_distance")) == 18.0
+		and float(sim.cai.A.factions.cao_cao.standoff) <= 18.0,
+		"sector AI closes to eighteen units for continuous combat")
+	var source := sim.st.flag(0)
+	var target := sim.st.flag(1)
+	var other: FleetState = sim.st.alive(0)[1]
+	var outgoing := _fighter_shot(sim, source, target, 4.0)
+	var incoming := _fighter_shot(sim, target, source, 2.0)
+	var separate := _fighter_shot(sim, other, target, 2.0)
 	var source_hull := source.hull
 	var target_hull := target.hull
-	var volleys: Array[Dictionary] = [outgoing, incoming]
+	var volleys: Array[Dictionary] = [outgoing, incoming, separate]
 	sim.salvo._resolve_volley(volleys)
 	_check(not incoming.hit and incoming.dmg == 0.0 and source.hull == source_hull
-		and outgoing.hit and outgoing.dmg == 90.0 and target.hull < target_hull, "mutual fighter sorties suppress the enemy strike and apply surviving fighter damage")
-	sim.set_sector_hex_ranges(false)
-	_check(sim.salvo.C.weapons == baseline and is_equal_approx(float(sim.rs.rt("range_band_hold.engagement_distance")), original_hold),
-		"switching out of hex combat restores the 3D weapon and AI distance rules")
+		and outgoing.hit and outgoing.dmg == 90.0 and target.hull < target_hull and separate.dmg == 180.0,
+		"only reciprocal same-tick sorties cancel, with surviving strength dealing proportional damage")
+	outgoing = _fighter_shot(sim, source, target, 3.0)
+	incoming = _fighter_shot(sim, target, source, 3.0)
+	target_hull = target.hull
+	volleys.assign([outgoing, incoming])
+	sim.salvo._resolve_volley(volleys)
+	_check(not outgoing.hit and not incoming.hit and outgoing.dmg == 0.0 and incoming.dmg == 0.0
+		and source.hull == source_hull and target.hull == target_hull, "equal reciprocal sorties deal zero hull damage")
+	outgoing = _fighter_shot(sim, source, target, 3.0)
+	volleys.assign([outgoing])
+	sim.salvo._resolve_volley(volleys)
+	sim.st.tick += 1
+	incoming = _fighter_shot(sim, target, source, 3.0)
+	volleys.assign([incoming])
+	sim.salvo._resolve_volley(volleys)
+	_check(outgoing.hit and incoming.hit and outgoing.dmg == 180.0 and incoming.dmg == 180.0,
+		"mutual sorties from separate ticks resolve independently")
+
+func _check_formation_movement(sim: BattleSim) -> void:
+	sim.terrain = null
+	var fleet := sim.st.flag(0)
+	var start := Vector2(760, 555) + sim.rs.world * 0.25
+	var expected := {"FRM-06": 36.0, "FRM-05": 24.0, "FRM-01": 24.0, "FRM-02": 24.0, "FRM-03": 12.0}
+	for formation: String in expected:
+		sim.salvo.force_formation(fleet, formation)
+		fleet.pos = start
+		fleet.heading = 0.0
+		sim.issue(BattleSim.command(0, [fleet.id], "move", -1, start + Vector2(100, 0)))
+		for tick in sim.st.hz:
+			sim._fleet_phase(false)
+		_check(absf(fleet.pos.distance_to(start) - expected[formation]) < 0.04,
+			"%s moves %.0f units in one battle second" % [formation, expected[formation]])
+	var wing: FleetState = sim.st.alive(0)[1]
+	fleet.pos = start
+	wing.pos = start + Vector2(0, 32)
+	fleet.heading = 0.0
+	wing.heading = 0.0
+	sim.salvo.force_formation(fleet, "FRM-06")
+	sim.salvo.force_formation(wing, "FRM-03")
+	sim.issue(BattleSim.command(0, [fleet.id, wing.id], "move", -1, start + Vector2(100, 16)))
+	for tick in sim.st.hz:
+		sim._fleet_phase(false)
+	_check(absf(fleet.pos.distance_to(start) - 12.0) < 0.04
+		and absf(wing.pos.distance_to(start + Vector2(0, 32)) - 12.0) < 0.04,
+		"mixed formation group moves at the slowest formation's speed")
 
 func _check_close_approach(sim: BattleSim) -> void:
 	var source := sim.st.flag(0)
 	var target := sim.st.flag(1)
 	var engagement_origin := source.pos
 	source.heading = 0.0
-	target.pos = engagement_origin + Vector2(47, 0)
+	target.pos = engagement_origin + Vector2(35, 0)
 	target.wait = 0
 	sim.st.ai_timer = 999999
 	sim.detect.contacts[0][target.id] = {"state": "confirmed", "pos": target.pos, "seen": 0, "conf_bp": 10000, "err_r": 0.0}
-	var destination := engagement_origin + Vector2(26, 0)
+	var destination := engagement_origin + Vector2(22, 0)
 	sim.issue(BattleSim.command(0, [source.id], "move", -1, destination))
-	for tick in 15:
+	for tick in BattleRules.ticks(3.0, sim.st.hz):
 		sim.step()
-		if source.pos.distance_to(target.pos) < 35.0:
+		if source.pos.distance_to(target.pos) < 17.0:
 			break
-	_check(source.pos.distance_to(target.pos) < 35.0, "direct map move closes past the 44-unit AI engagement distance")
+	_check(source.pos.distance_to(target.pos) < 17.0, "direct map move closes past the eighteen-unit AI engagement distance")
 	source.control = "delegate"
 	source.has_move = true
-	source.pos = engagement_origin + Vector2(16, 0)
-	_check(sim._hold_blocker(source, engagement_origin + Vector2(14, 0)).is_finite(), "delegated movement still respects the engagement distance")
-	var recorded_position := Vector2(528.774, 573.728)
-	var recorded_destination := Vector2(539.402, 572.451)
+	source.pos = engagement_origin + Vector2(20, 0)
+	_check(sim._hold_blocker(source, engagement_origin + Vector2(17, 0)).is_finite(), "delegated movement still respects the engagement distance")
+	var recorded_position := Vector2(528.774, 573.728) + sim.rs.world * 0.25
+	var recorded_destination := Vector2(539.402, 572.451) + sim.rs.world * 0.25
 	var recorded_facing := -34.472
 	source.pos = recorded_position
 	source.heading = deg_to_rad(-26.8)
@@ -881,7 +1349,10 @@ func _free_move_point(battle: Node) -> Vector2:
 	var bounds := Rect2(Vector2.ONE * edge, battle.field() - Vector2.ONE * edge * 2.0)
 	for offset in [Vector2(127, -83), Vector2(173, -116), Vector2(68, -164), Vector2(190, 23), Vector2(44, -217), Vector2(105, -190)]:
 		var point: Vector2 = center + offset
-		if safe.has_point(point) and bounds.has_point(battle.s2w(point)) and battle._hit_fleet(point) == null and not battle.sector_controls._over_hud(point):
+		var destination: Vector2 = battle.s2w(point)
+		if not battle.sim.terrain.can_traverse(destination, destination):
+			continue
+		if safe.has_point(point) and bounds.has_point(destination) and battle._hit_fleet(point) == null and not battle.sector_controls._over_hud(point):
 			return point
 	return Vector2.INF
 
@@ -896,12 +1367,13 @@ func _fighter(battle: Node) -> void:
 	var enemy: FleetState = enemies[0]
 	var other: FleetState = enemies[1]
 	sim.st.ai_timer = 999999
-	source.pos = Vector2(760, 655)
-	enemy.pos = source.pos + Vector2(46, 0)
+	battle.set_sector_overview(true)
+	source.pos = Vector2(760.375, 655.625) + sim.rs.world * 0.25
+	enemy.pos = source.pos + Vector2(24, 0)
 	other.pos = source.pos + Vector2(50, 100)
 	source.heading = (enemy.pos - source.pos).angle()
 	var contact_pos := enemy.pos
-	enemy.pos = source.pos + Vector2(sim.detect.view_range(source) + 1.0, 0)
+	enemy.pos = source.pos + Vector2(sim.detect.view_range(source) + 24.0, 0)
 	_check(sim.detect.score(1000, source, enemy) < int(sim.detect.D.estimated)
 		and not sim.detect.in_view(source, enemy), "strong sensors and formation width cannot detect past the sector range")
 	enemy.pos = source.pos + Vector2(150, 0)
@@ -1093,7 +1565,8 @@ func _check_sector_landmarks(battle) -> void:
 				var satellite := anchor.get_node("PlanetDefense/Satellite%d" % (i + 1)) as Node3D
 				var model := satellite.get_node("Model") as Node3D
 				var satellite_offset: Vector2 = centers[i] - Vector2(system.defense.p)
-				dedicated = dedicated and model.scene_file_path.get_file() == "ods-600-defense-satellite.glb" 					and Vector2(satellite.position.x, satellite.position.z).is_equal_approx(satellite_offset)
+				dedicated = dedicated and model.scene_file_path.get_file() == "ods-600-defense-satellite.glb" \
+					and Vector2(satellite.position.x, satellite.position.z).is_equal_approx(satellite_offset)
 			_check(centers.size() == 6 and dedicated,
 				"each defensive orbit uses six dedicated ODS-600 models on shared positions: " + system.name)
 	for facility in SectorMap.FACILITIES:
@@ -1157,17 +1630,16 @@ func _check_strategic_approaches(battle) -> void:
 		var passable := true
 		for entry in entries:
 			var origin := SectorMap.to_battle(entry, bounds)
-			for target: Vector2 in [destination, battle.sector_overlay.hex_center(destination)]:
-				for formation_id in SectorFormation.POLICY.ids:
-					for offset in SectorFormation.group_offsets(6, formation_id,
-							origin.direction_to(target).angle(), battle.sim.salvo.C.movement.bundle_gap):
-						passable = passable and terrain.can_traverse(origin + offset, target + offset)
-		_check(passable, "all six-fleet formations can approach " + site_name + " in free and hex map modes")
+			for formation_id in SectorFormation.POLICY.ids:
+				for offset in SectorFormation.group_offsets(6, formation_id,
+						origin.direction_to(destination).angle(), battle.sim.salvo.C.movement.bundle_gap):
+					passable = passable and terrain.can_traverse(origin + offset, destination + offset)
+		_check(passable, "all six-fleet formations can approach " + site_name + " on direct coordinates")
 
 	var fortress: Vector2 = sites.Fortress
 	var gate := SectorMap.to_battle(Vector2(map.vertical_axis(-780.0), -780.0), bounds)
 	var inside := SectorMap.to_battle(fortress, bounds)
-	var deployment_span := Vector2(bounds.x * 0.08, 0.0)
+	var deployment_span := Vector2(bounds.x * SectorMap.ORIGINAL_MAP.size.x / SectorMap.MAP.size.x * 0.08, 0.0)
 	_check(terrain.can_traverse(inside - deployment_span, inside + deployment_span)
 		and not terrain.can_traverse(gate - deployment_span, gate + deployment_span)
 		and terrain.can_traverse(gate, inside),
@@ -1191,9 +1663,8 @@ func _check_satellite_volley_presentation(battle) -> void:
 		var salvo: Dictionary = overlay.events.pop_back()
 		var shots: Array = overlay._shots_for(salvo)
 		var elevation := SectorMap.SYSTEM_ELEVATION * SectorMap.model_scale(battle.field())
-		_check(shots.size() == 1 and shots[0].origin.is_equal_approx(battle.w3(origin, elevation))
-			and salvo.source_offset == Vector2.ZERO,
-			"satellite shot originates at the modeled orbit and ignores fleet map offsets")
+		_check(shots.size() == 1 and shots[0].origin.is_equal_approx(battle.w3(origin, elevation)),
+			"satellite shot originates at the modeled orbit")
 		var original_contact: String = target.contact
 		target.contact = "lost"
 		var suppressed: Array = overlay._shots_for(salvo)

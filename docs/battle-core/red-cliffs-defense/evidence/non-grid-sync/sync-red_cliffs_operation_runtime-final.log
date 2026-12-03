@@ -1,0 +1,48 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+RED_CLIFFS_OPERATION_PASS existing three Wu and three player squadrons start in their correct authority modes
+RED_CLIFFS_OPERATION_PASS a mixed denied order cannot change either fleet
+RED_CLIFFS_OPERATION_PASS Wu choice cannot be made before actual contact
+RED_CLIFFS_OPERATION_PASS meeting the fortress garrison opens the choice without allowing orders yet
+RED_CLIFFS_OPERATION_PASS queued commands also respect the pending authority gate
+RED_CLIFFS_OPERATION_PASS one choice applies to all three original Wu fleets: ai
+RED_CLIFFS_OPERATION_PASS a second choice cannot change the operation decision
+RED_CLIFFS_OPERATION_PASS existing three Wu and three player squadrons start in their correct authority modes
+RED_CLIFFS_OPERATION_PASS a mixed denied order cannot change either fleet
+RED_CLIFFS_OPERATION_PASS Wu choice cannot be made before actual contact
+RED_CLIFFS_OPERATION_PASS meeting the fortress garrison opens the choice without allowing orders yet
+RED_CLIFFS_OPERATION_PASS queued commands also respect the pending authority gate
+RED_CLIFFS_OPERATION_PASS one choice applies to all three original Wu fleets: direct
+RED_CLIFFS_OPERATION_PASS a second choice cannot change the operation decision
+RED_CLIFFS_OPERATION_PASS ordinary delegated fire host still backs off before its wind window
+RED_CLIFFS_OPERATION_PASS defense fire host reinforces Wu's front before the wind window
+RED_CLIFFS_OPERATION_PASS the defense preserves the fire host and its manual chain charges
+RED_CLIFFS_OPERATION_PASS one nearby invader damages the fortress once per five seconds
+RED_CLIFFS_OPERATION_PASS the fortress responds through the ordinary combat flow with a 250 base damage salvo
+RED_CLIFFS_OPERATION_PASS zero fortress hull starts occupation without ending the mission
+RED_CLIFFS_OPERATION_PASS a deployed defender pauses the occupation clock
+RED_CLIFFS_OPERATION_PASS fortress participation includes active allies and excludes delayed or withdrawing fleets
+RED_CLIFFS_OPERATION_PASS when all invaders leave the fortress, occupation resets
+RED_CLIFFS_OPERATION_PASS holding the undefended fortress for twenty seconds is a Cao victory
+RED_CLIFFS_OPERATION_PASS a defender blocks 75 percent of a siege pulse, rounding damage up from 12.5
+RED_CLIFFS_OPERATION_PASS a withdrawing fleet no longer screens against the full siege pulse
+RED_CLIFFS_OPERATION_PASS the HUD participation count and actual fortress screening share the withdrawal filter
+RED_CLIFFS_OPERATION_PASS intact fortress cuts covered enemy salvo damage by 30 percent in hull and event
+RED_CLIFFS_OPERATION_PASS fleets beyond the fortress zone take full enemy salvo damage
+RED_CLIFFS_OPERATION_PASS disabling the fortress removes allied salvo protection immediately
+RED_CLIFFS_OPERATION_PASS only four released Wei fleets get siege slots even when all fleets crowd the fortress
+RED_CLIFFS_OPERATION_PASS all reserve points occupy navigable positions north of the fortress
+RED_CLIFFS_OPERATION_PASS reserve hulls in the siege ring cannot compound the four assault fleets' siege damage
+RED_CLIFFS_OPERATION_PASS a reserve does not claim the fortress while all four assault slots are occupied
+RED_CLIFFS_OPERATION_PASS retreating assault fleet hands its slot to the closest ready reserve
+RED_CLIFFS_OPERATION_PASS the battle clock settles successfully for defenders if the fortress remains unoccupied
+RED_CLIFFS_OPERATION_PASS loss of the three player fleets ends the mission even with Wu intact
+RED_CLIFFS_OPERATION_PASS undeployed Wei reserves prevent a premature rout victory
+RED_CLIFFS_OPERATION_PASS all original Wei forces leaving after deployment is a defender victory
+RED_CLIFFS_OPERATION_PASS relay spends one stock to repair a surviving ship up to the 40% hull limit
+RED_CLIFFS_OPERATION_PASS relay repair event identifies the repaired ally and current supply
+RED_CLIFFS_OPERATION_PASS inhabited system supply production caps at three
+RED_CLIFFS_OPERATION_PASS undeployed reserves neither reveal contacts nor fire through the original combat engine
+RED_CLIFFS_OPERATION_PASS the same reserves become detectable at their original arrival tick
+RED_CLIFFS_OPERATION_PASS north invasion and west defense retreats end in navigable lanes
+RED_CLIFFS_OPERATION_PASS a destroyed fortress without completed occupation still wins at the defense deadline

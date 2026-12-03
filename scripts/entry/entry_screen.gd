@@ -216,14 +216,11 @@ func _render() -> void:
 			_hero("적벽대전")
 			_label("조조가 남진하고, 손권과 유비는 형초에서 함대를 모은다.", 22)
 			_space()
-			_button("적벽대전 시작", "start")
 			if campaign_enabled:
 				_button("적벽 방어전 · 강하의 마지막 교신", "red_cliffs_defense")
 				_button("적벽대전 3D", "red_cliffs_3d")
-			if campaign_enabled and OS.has_feature("windows"):
-				_button("적벽 · 열린 도약로 — 5개 연속 임무", "open_jump")
-			if v2_enabled:
-				_button("적벽 v2 출격 / 재개", "v2")
+			else:
+				_button("적벽대전 시작", "start")
 			_button("설정", "settings")
 		Flow.State.STORY:
 			_render_story()

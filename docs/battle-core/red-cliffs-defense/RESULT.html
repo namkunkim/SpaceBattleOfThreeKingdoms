@@ -246,15 +246,15 @@ godot --headless --path . --script res://tests/sector_planet_defense.gd</pre>
 <h5>독립 인수 판정</h5>
 <p>요청 범위를 승인한다. 신규 작전과 일반 적벽 섹터 장면을 각각 상급으로 직접 열고 오·위 17개 전대의 ID별 지휘관 ID, 함종별 척수, 임무 장비와 투입 틱을 대조했다. 17/17이 일치했다. 유기 주둔 전대는 별도로 실제 지휘관 ID와 첫 틱 직접 지휘를 확인했다.</p>
 <ul>
-<li><a href="../../../.godot/red_cliffs_operation_runtime.log">최신 작전 규칙 검사</a>는 40개 통과·실패 0이다. 공성 전면 제한, 예비 승급, 대기 중 탐지·사격 제외, 엄호, 오군 선택, 점령과 600초 경계가 포함된다.</li>
-<li><a href="../../../.godot/operation_balance_route_regression.log">일반 섹터 회귀 검사</a>는 185개 통과·실패 0이다. 일반 모드 편제·지휘관, 메인 메뉴 왕복, 결산 진입과 전투 해제가 포함된다.</li>
-<li>메인 메뉴로 진입하는 별도 제품 검증의 <a href="../../../.godot/red-cliffs-gate-hold.log">집중 방어 실행</a>은 600.10초 연합 방어승, <a href="../../../.godot/red-cliffs-gate-evacuate.log">오군 AI 유지와 서쪽 철수 실행</a>은 250.10초 위 점령승이다. 오군 선택창은 각각 한 번 표시됐다.</li>
+<li><a href="evidence/runtime-logs/red_cliffs_operation_runtime.log">최신 작전 규칙 검사</a>는 40개 통과·실패 0이다. 공성 전면 제한, 예비 승급, 대기 중 탐지·사격 제외, 엄호, 오군 선택, 점령과 600초 경계가 포함된다.</li>
+<li><a href="evidence/runtime-logs/operation_balance_route_regression.log">일반 섹터 회귀 검사</a>는 185개 통과·실패 0이다. 일반 모드 편제·지휘관, 메인 메뉴 왕복, 결산 진입과 전투 해제가 포함된다.</li>
+<li>메인 메뉴로 진입하는 별도 제품 검증의 <a href="evidence/runtime-logs/red-cliffs-gate-hold.log">집중 방어 실행</a>은 600.10초 연합 방어승, <a href="evidence/runtime-logs/red-cliffs-gate-evacuate.log">오군 AI 유지와 서쪽 철수 실행</a>은 250.10초 위 점령승이다. 오군 선택창은 각각 한 번 표시됐다.</li>
 </ul>
 <p>플레이 판정은 시드 104의 상급 실측과 위 제품 실행으로 한정한다. 초기 헤드리스 실행에서 하늘 배경 이미지 임포트와 O07 라이브러리 로딩 메시지가 있었다. 화면 재현은 별도로 생성한 그래픽 실행 결과를 근거로 삼는다.</p>
 <h5>최종 그래픽 실행</h5>
 <p>초기 그래픽 집중 방어는 592.4초 위 점령승으로 끝났다. 최종 그래픽 재검증에서는 같은 시드로 오군 직접 지휘 후 유비 본대를 예비로 운용한 방어와 오군 AI 유지 후 서쪽으로 철수하는 플레이를 각각 실행했다. 두 최종 결산의 화면을 직접 확인했다.</p>
 <ul>
-<li>연합 방어승은 로그 600.10초, 화면 10:00이다. 제한 시간까지 적벽을 지켰다는 결산 문구, 요새 내구 0과 위 점령 0/20초 경합, 생존 함대 2/6을 확인했다. <a href="evidence/hold/06-result.png">결산 화면</a> · <a href="../../../.godot/red-cliffs-capture-hold-final.log">실행 로그</a></li>
-<li>위군 점령승은 로그 250.10초, 화면 4:10이다. 조조군의 적벽 관제소 점령 문구, 위 점령 20/20초, 철수한 연합 함대 6/6 생존을 확인했다. <a href="evidence/evacuate/06-result.png">결산 화면</a> · <a href="../../../.godot/red-cliffs-capture-evacuate-final.log">실행 로그</a></li>
+<li>연합 방어승은 로그 600.10초, 화면 10:00이다. 제한 시간까지 적벽을 지켰다는 결산 문구, 요새 내구 0과 위 점령 0/20초 경합, 생존 함대 2/6을 확인했다. <a href="evidence/hold/06-result.png">결산 화면</a> · <a href="evidence/runtime-logs/red-cliffs-capture-hold-final.log">실행 로그</a></li>
+<li>위군 점령승은 로그 250.10초, 화면 4:10이다. 조조군의 적벽 관제소 점령 문구, 위 점령 20/20초, 철수한 연합 함대 6/6 생존을 확인했다. <a href="evidence/evacuate/06-result.png">결산 화면</a> · <a href="evidence/runtime-logs/red-cliffs-capture-evacuate-final.log">실행 로그</a></li>
 </ul>
 <p>그래픽 실행까지 양측 결산의 인수를 확인했다.</p></details></main></body></html>

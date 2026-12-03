@@ -149,8 +149,11 @@ func _release(p: Vector2) -> void:
 		return
 	# 탭: 이미 그 전대 하나만 선택돼 있으면 화면을 옮긴다
 	if battle.selected.size() == 1 and battle.selected[0] == f:
-		battle.cam_pos = f.pos
-		battle._clamp_cam()
+		if battle.has_method("focus_sector_fleet"):
+			battle.focus_sector_fleet(f)
+		else:
+			battle.cam_pos = f.pos
+			battle._clamp_cam()
 		return
 	battle.selected.clear()
 	battle.selected.append(f)
@@ -171,6 +174,10 @@ func _draw() -> void:
 			UiDraw.faction_glyph(self, r.position + Vector2(r.size.x * 0.5, 22), 8.0, fk, Color(UiTheme.INK_4, 0.7), false)
 			draw_line(r.position + Vector2(16, 12), r.position + Vector2(36, 32), UiTheme.FOE, 2.0)
 			draw_line(r.position + Vector2(36, 12), r.position + Vector2(16, 32), UiTheme.FOE, 2.0)
+			if battle.has_method("uses_sector_map") and battle.uses_sector_map():
+				UiDraw.text(self, Vector2(r.position.x, r.end.y - 21), f.fname, "medium", 11, UiTheme.INK_2, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+				var status: String = {"sunk": "격침", "surrender": "항복", "escaped": "탈출"}.get(f.out, "궤멸")
+				UiDraw.text(self, Vector2(r.position.x, r.end.y - 7), status, "medium", 11, UiTheme.FOE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 			draw_rect(r.grow(-0.5), UiTheme.LINE, false, 1.0)
 			continue
 		if i == _press_i and not _dragging:
@@ -181,7 +188,8 @@ func _draw() -> void:
 		var has_provisions := not provision.is_empty()
 		var name_y := r.end.y - (17.0 if has_provisions else 14.0)
 		UiDraw.text(self, Vector2(r.position.x, name_y), f.fname, "medium", 11, UiTheme.GOLD_HI if sel else UiTheme.INK_2, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		var frac: float = f.ships / f.max_ships
+		var life: Vector2i = deck.fleet_life(f.id) if has_provisions else Vector2i.ZERO
+		var frac: float = clampf(float(life.x) / maxi(1, life.y), 0.0, 1.0) if has_provisions else f.ships / f.max_ships
 		var hull := Rect2(r.position.x + 4, r.end.y - (14.0 if has_provisions else 9.0), r.size.x - 8, 4)
 		draw_rect(hull, UiTheme.SLOT)
 		draw_rect(Rect2(hull.position, Vector2(hull.size.x * frac, hull.size.y)), UiTheme.LIFE if frac > 0.35 else UiTheme.WARN)

@@ -46,6 +46,7 @@ class FleetView:
 	var in_cmd := true
 	var is_flag := false
 	var dead := false
+	var out := ""
 	var range_r := 300.0
 	var charges := {}                 # 미사일·함재기 남은 횟수(salvo 규칙의 아군만). charges_max가 0이면 그 무기가 없다
 	var charges_max := {}
@@ -184,6 +185,7 @@ func apply(proj: Dictionary) -> Array[FleetView]:
 		f.in_cmd = s.in_cmd
 		f.under_fire = s.get("under_fire", false)
 		f.dead = s.dead
+		f.out = str(s.get("out", ""))
 		f.control = s.control
 		f.shape = s.get("formation_to", s.get("formation", 0))   # 전환 중에는 명령 즉시 목표 모양으로 표시한다(P1 F-1)
 		f.form.assign(s.get("form_to_pts", s.form))   # 효과(fx_layer.ship_pos)도 같은 배치를 따른다(P1 F-2)
