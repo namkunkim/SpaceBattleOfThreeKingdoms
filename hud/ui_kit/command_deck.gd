@@ -831,15 +831,11 @@ func _info_detail(c: Control, x: float, y: float, d: Dictionary, f) -> void:
 		return
 	var cur_speed := _cur_speed(f)
 	var rg := PackedStringArray()
-	var hex_ranges: bool = src.battle.has_method("sector_hex_active") and src.battle.sector_hex_active()
+	var sector_units: bool = src.battle.has_method("uses_sector_map") and src.battle.uses_sector_map()
 	for cat in f.ranges:
 		var label: String = src.AMMO_LABEL.get(cat, cat)
-		if hex_ranges:
-			var rules := preload("res://scripts/sector/sector_combat_hex.gd")
-			rg.append("%s %d칸" % [label, roundi(float(f.ranges[cat]) / rules.CELL_DISTANCE)])
-		else:
-			rg.append("%s %d" % [label, int(f.ranges[cat])])
-	var range_txt := " · ".join(rg) if not rg.is_empty() else str(int(d.range))
+		rg.append("%s %d%s" % [label, int(f.ranges[cat]), " 좌표" if sector_units else ""])
+	var range_txt := " · ".join(rg) if not rg.is_empty() else ("—" if sector_units else str(int(d.range)))
 	var people := "지휘관 %s" % d.commander
 	people += "  ·  부지휘관 %s" % (d.vice if d.vice != "" else "—")
 	people += "  ·  참모 %s" % (", ".join(PackedStringArray(d.staff)) if not d.staff.is_empty() else "—")

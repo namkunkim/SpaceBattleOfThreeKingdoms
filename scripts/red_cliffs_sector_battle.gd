@@ -12,7 +12,6 @@ const SectorSim := preload("res://scripts/sector/sector_battle_sim.gd")
 var sector_controls: Control
 var sector_overlay: Node2D
 var sector_groups: Dictionary[int, Dictionary] = {}
-var sector_hex_lines_enabled := true
 var _synchronizing_sector_group := false
 var _rejected_orders := 0
 
@@ -130,23 +129,6 @@ func _publish_game(candidate: Dictionary, candidate_org: Dictionary) -> void:
 	if is_instance_valid(sector_overlay):
 		sector_overlay.events.clear()
 	super._publish_game(candidate, candidate_org)
-	_update_sector_hex_mode()
-
-func sector_hex_active() -> bool:
-	return rig.overview
-
-func sector_hex_lines_visible() -> bool:
-	return sector_hex_active() and sector_hex_lines_enabled
-
-func set_sector_hex_lines(enabled: bool) -> void:
-	sector_hex_lines_enabled = enabled
-
-func _update_sector_hex_mode() -> void:
-	var enabled := sector_hex_active()
-	if sim.sector_hex_ranges != enabled:
-		sim.set_sector_hex_ranges(enabled)
-		_sync()
-		refresh_panel()
 
 func _on_event(event: Dictionary) -> void:
 	super._on_event(event)
@@ -160,7 +142,6 @@ func set_sector_overview(value: bool, anchor := Vector2.INF) -> void:
 		rig.clamp_cam()
 		return
 	rig.set_mode(value, anchor)
-	_update_sector_hex_mode()
 	rig.clamp_cam()
 	view3d.update_focus()
 
@@ -377,9 +358,6 @@ func issue_sector_move(target: Vector2, selection: Array, strafe := false, facin
 	var edge: float = sim.R.edge
 	var low := Vector2.ZERO
 	var high := Vector2.ZERO
-	var snap_to_hex := sector_hex_active()
-	if snap_to_hex:
-		target = sector_overlay.hex_center(target)
 	if number != 0:
 		var group: Dictionary = sector_groups[number]
 		var direction: float = deg_to_rad(float(facing)) if facing != null else group.heading
@@ -390,25 +368,18 @@ func issue_sector_move(target: Vector2, selection: Array, strafe := false, facin
 			high = high.max(offset)
 		var minimum := Vector2.ONE * edge - low
 		var maximum := field() - Vector2.ONE * edge - high
-		var fitted := target.clamp(minimum, maximum)
-		if snap_to_hex and fitted != target:
-			var scale: float = sector_overlay.hex_scale()
-			target = BattleCommands.nearest_hex_center(target / scale, minimum / scale, maximum / scale, Vector2.INF) * scale
-			if not target.is_finite():
-				toast("함대 대형을 배치할 수 있는 칸이 없습니다")
-				return
-		else:
-			target = fitted
+		target = target.clamp(minimum, maximum)
 	else:
-		var origin: Vector2 = selection.back().pos
-		var bounds := Rect2(Vector2.ONE * edge, field() - Vector2.ONE * edge * 2.0)
+		var origin: Vector2 = sim.st.by_id(selection.back().id).pos
+		var minimum := Vector2.ONE * edge
+		var maximum := field() - minimum
 		for fleet in selection:
-			var offset: Vector2 = fleet.pos - origin
-			if not bounds.has_point(target + offset):
+			var offset: Vector2 = sim.st.by_id(fleet.id).pos - origin
+			if (target + offset).clamp(minimum, maximum) != target + offset:
 				toast("함대 이동 지점이 전장 범위를 벗어났습니다")
 				return
 			offsets[str(fleet.id)] = offset
-	if snap_to_hex and sim.terrain != null:
+	if sim.terrain != null:
 		for offset: Vector2 in offsets.values():
 			var destination := target + offset
 			if not sim.terrain.can_traverse(destination, destination):
