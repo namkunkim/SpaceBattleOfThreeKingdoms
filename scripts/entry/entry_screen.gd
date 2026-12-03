@@ -13,7 +13,7 @@ var campaign_notice: Label
 const Flow := preload("res://scripts/entry/entry_flow.gd")
 const MapView := preload("res://scripts/entry/entry_map.gd")
 const Prologue := preload("res://hud/ui_kit/prologue_text.gd")
-const EntrySettings := preload("res://scripts/entry/entry_settings.gd")
+const SETTINGS_SCRIPT := "res://scripts/entry/entry_settings.gd"
 const PROLOGUE_ILLUSTRATIONS := [
 	"res://assets/prologue/01-empire.png",
 	"res://assets/prologue/02-fracture.png",
@@ -33,7 +33,7 @@ var _layout_scale := 1.0
 var gate_remaining := 0.0
 var buttons: Array[Button] = []
 var prepared_count := 0
-var _settings_overlay: EntrySettings
+var _settings_overlay: Control
 var _settings_focus: Control
 
 func _ready() -> void:
@@ -326,11 +326,15 @@ func _render_story() -> void:
 	_button("전술 준비로" if flow.page == Prologue.PAGES.size() - 1 else "다음", "next", actions)
 
 func _open_settings() -> void:
+	var settings: GDScript = load(SETTINGS_SCRIPT)
+	if settings == null:
+		campaign_rejected("설정을 열지 못했습니다. 다시 시도해 주세요.")
+		return
 	_settings_focus = get_viewport().gui_get_focus_owner()
 	touch_button = null
 	touch_index = -1
-	_settings_overlay = EntrySettings.new()
-	_settings_overlay.closed.connect(_close_settings)
+	_settings_overlay = settings.new()
+	_settings_overlay.connect("closed", _close_settings)
 	body.hide()
 	add_child(_settings_overlay)
 	_settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

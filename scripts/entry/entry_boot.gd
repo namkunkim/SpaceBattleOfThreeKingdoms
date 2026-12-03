@@ -1,8 +1,8 @@
 extends Control
 # Routes only. Save validation, restoration and settlement remain WorldMap/host responsibilities.
 const Entry := preload("res://scenes/entry/NewEntry.tscn")
-const V2 := preload("res://scripts/entry/red_cliffs_v2_home.gd")
-const LanternSlot := preload("res://scripts/lantern_escort/public_slot.gd")
+const V2_SCENE := "res://scenes/entry/RedCliffsV2.tscn"
+const LANTERN_SLOT_SCRIPT := "res://scripts/lantern_escort/public_slot.gd"
 const LANTERN_RESTORE := "--lantern-restore-slot"
 const OPEN_JUMP_SCENE := "res://scenes/campaign/OpenJumpBattle3D.tscn"
 @export var force_menu := false
@@ -22,13 +22,17 @@ func _boot() -> void:
 	if args.has(LANTERN_RESTORE):
 		var result := {"ok": false, "error": "lantern_operational_invalid_arguments"}
 		if args.size() == 5 and args[0] == LANTERN_RESTORE and OS.has_feature("windows"):
-			result = LanternSlot.restore_operational_slot(args[1], args[2], args[3], args[4])
+			var lantern_slot: GDScript = load(LANTERN_SLOT_SCRIPT)
+			if lantern_slot != null:
+				result = lantern_slot.restore_operational_slot(args[1], args[2], args[3], args[4])
+			else:
+				result = {"ok": false, "error": "lantern_operational_restore_unavailable"}
 		print("LANTERN_OPERATIONAL_RESTORE ", JSON.stringify(result))
 		get_tree().quit(0 if result.ok else 1)
 		return
 	if not _v2_cli_routed and OS.has_feature("windows") and args == PackedStringArray(["--red-cliffs-v2"]):
 		_v2_cli_routed = true
-		_route(V2.SCENE)
+		_route(V2_SCENE)
 		return
 	# Preserve existing explicit development/native entry contracts.
 	if args.has(BattleBrief.FIRST_OPERATION_DEV_ARG) or args.has("--o07-supply"):
@@ -80,7 +84,7 @@ func _sortie() -> void:
 
 
 func _open_v2() -> void:
-	var error := get_tree().change_scene_to_file(V2.SCENE)
+	var error := get_tree().change_scene_to_file(V2_SCENE)
 	if error != OK:
 		screen.campaign_rejected("적벽 v2 메뉴를 열지 못했습니다.")
 
