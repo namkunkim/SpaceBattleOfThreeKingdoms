@@ -56,18 +56,36 @@ func update() -> void:
 		return
 	var span := vsize.y * S * cam_z
 	var target := w3(cam_pos)
-	var pitch := lerpf(PI * 0.5, deg_to_rad(27.0), detail_blend) + orbit.y * detail_blend
-	var yaw := orbit.x * detail_blend
-	var tilt := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var basis := _view_basis(detail_blend)
 	var distance := span / lerpf(0.035, 0.56, detail_blend)
-	camera.global_transform = Transform3D(Basis(right, tilt.cross(right), tilt), target + tilt * distance)
+	camera.global_transform = Transform3D(basis, target + basis.z * distance)
 	if detail_blend <= 0.001:
 		camera.set_orthogonal(span, 0.1, distance + 800.0)
 	else:
 		# A POC-style frustum preserves the vertical span at the fleet plane.
 		var near_plane := maxf(0.05, distance - 90.0)
 		camera.set_frustum(span * near_plane / distance, Vector2.ZERO, near_plane, distance + 800.0)
+
+func _view_basis(blend: float) -> Basis:
+	var pitch := lerpf(PI * 0.5, deg_to_rad(27.0), blend) + orbit.y * blend
+	var yaw := orbit.x * blend
+	var axis := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	return Basis(right, axis.cross(right), axis)
+
+
+func focus_world_subject(point: Vector3, span: float) -> void:
+	_anchor = Vector2.INF
+	var axis := _view_basis(1.0).z
+	if axis.y < 0.2:
+		orbit.y = 0.0
+		axis = _view_basis(1.0).z
+	# Aim through the elevated subject without moving the navigation/picking plane.
+	var plane_point := point - axis * (point.y / axis.y)
+	cam_pos = Vector2(plane_point.x, plane_point.z) / S + WORLD * 0.5
+	cam_z = zoom_for_span(span)
+	clamp_cam()
+
 
 func s2w(sp: Vector2) -> Vector2:
 	if detail_blend <= 0.001:

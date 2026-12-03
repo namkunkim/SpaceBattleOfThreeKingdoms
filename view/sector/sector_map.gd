@@ -4,13 +4,43 @@ const ORIGINAL_MAP := Rect2(-3200.0, -2100.0, 6400.0, 4200.0)
 const MAP := Rect2(ORIGINAL_MAP.position * 2.0, ORIGINAL_MAP.size * 2.0)
 const CLEAR := Vector2(285.0, 235.0)
 const CENTRAL_SYSTEM := Vector2(72.0, -42.0)
+# Sector map units. Vessel models and this layout use the same terrain scale.
+const STAR_RADIUS := 64.0
+const ORBIT_RADII := [86.0, 123.0, 163.0, 206.0, 250.0]
+const PLANET_RADII := [8.0, 11.0, 20.0, 15.0, 10.0]
+const SYSTEM_EXTENT := 260.0
+const SYSTEM_ELEVATION := -80.0
+const FACILITY_CLEARANCE := 5.0
+const HABITABLE_PLANET := 1
+const DEFENSE_RADIUS := 48.0
+const DEFENSE_ORBIT_RADIUS := 24.0
+const DEFENSE_SATELLITE_COUNT := 6
+const DEFENSE_SYSTEM_SIDES := {"SYS 02": 0, "SYS 03": 1, "SYS 05": 0}
+const LANDMARK_FONT := preload("res://assets/fonts/Pretendard-Medium.otf")
+const RELOCATED_SYSTEMS := {
+	"SYS 02": Vector2(-1920.0, 55.0),
+	"SYS 03": Vector2(2238.0, -48.0),
+	"SYS 05": Vector2(66.0, 580.0),
+}
+const FACILITIES := [
+	{"id": "Fortress", "name": "우주 군사 요새", "p": Vector2(-255.0, -250.0),
+		"radius": 18.0, "color": Color("#f2ae70")},
+	{"id": "RelayCity", "name": "우주 중계 도시", "p": Vector2(-107.0, -137.0),
+		"radius": 16.0, "color": Color("#70d7dd")},
+	{"id": "RelayOutpost", "name": "소형 중계 기지", "p": Vector2(320.0, 145.0),
+		"radius": 8.0, "color": Color("#93baf0")},
+]
 const GAS_COLORS := [Color("#627ba3"), Color("#876686"), Color("#508e87"), Color("#927056")]
 const MAP_SEED := 683210
 const NAVIGATION_GRID := Vector2i(256, 168)
-const NAVIGATION_DENSITY := 0.106
-const OUTER_NAVIGATION_DENSITY := 0.284
+# Keep the original area threshold and calibrate the expanded area to 60% overall.
+const NAVIGATION_DENSITY := 0.067
+const OUTER_NAVIGATION_DENSITY := 0.287
+const BLOCKED_FILL := Color(0.86, 0.30, 0.24, 0.23)
+const BLOCKED_EDGE := Color(1.0, 0.57, 0.42, 0.58)
 
 static var _navigation := {}
+static var _layout := {}
 
 var random := RandomNumberGenerator.new()
 var coverage := FastNoiseLite.new()
@@ -135,7 +165,51 @@ func _build_navigation_field() -> Dictionary:
 		waypoints.append([0.5 + vertical_axis(y) / MAP.size.x, 0.5 + fraction])
 	return {"blocked": blocked, "waypoints": waypoints}
 
+static func defended_planets() -> Array[Dictionary]:
+	var layout := _sector_layout()
+	return layout.defenses.duplicate(true)
+
+
+static func defense_color(side: int) -> Color:
+	return Color("#79e2d5") if side == 0 else Color("#f59ca7")
+
+
+static func _sector_layout() -> Dictionary:
+	if _layout.is_empty():
+		var map = load("res://view/sector/sector_map.gd").new()
+		map._generate_layout()
+		var defenses: Array[Dictionary] = []
+		for system: Dictionary in map.systems:
+			if DEFENSE_SYSTEM_SIDES.has(system.name):
+				var defense: Dictionary = _system_defense(system)
+				system.defense = defense
+				defenses.append(defense)
+		_layout = {"stars": map.stars, "stones": map.stones, "systems": map.systems, "defenses": defenses}
+		map.free()
+	return _layout
+
+
+static func _system_defense(system: Dictionary) -> Dictionary:
+	var angle: float = system.orbits[HABITABLE_PLANET]
+	var center: Vector2 = Vector2(system.p) + planet_offset(HABITABLE_PLANET, angle)
+	var satellites := PackedVector2Array()
+	for index in DEFENSE_SATELLITE_COUNT:
+		var bearing := angle + PI / DEFENSE_SATELLITE_COUNT + TAU * index / DEFENSE_SATELLITE_COUNT
+		satellites.append(center + Vector2.from_angle(bearing) * DEFENSE_ORBIT_RADIUS)
+	return {"system": system.name, "p": center, "side": DEFENSE_SYSTEM_SIDES[system.name],
+		"satellites": satellites}
+
+
 func generate_map() -> void:
+	_configure_density()
+	var layout := _sector_layout()
+	stars = layout.stars
+	stones.assign(layout.stones.duplicate(true))
+	systems.assign(layout.systems.duplicate(true))
+	build_gas()
+
+
+func _generate_layout() -> void:
 	_configure_density()
 	for i in 2300:
 		stars.append(random_point())
@@ -158,7 +232,12 @@ func generate_map() -> void:
 			break
 		var track := -1.0 if attempt % 2 == 0 else 1.0
 		place_system(random.randi_range(0, 3), track)
-	build_gas()
+	# Keep the seeded orbit layouts for the three strategic systems.
+	systems.assign(systems.filter(func(system: Dictionary) -> bool:
+		return RELOCATED_SYSTEMS.has(system.name)))
+	for system in systems:
+		system.p = RELOCATED_SYSTEMS[system.name]
+
 
 func place_system(arm: int, track: float) -> void:
 	var direction := -1.0 if arm % 2 == 0 else 1.0
@@ -189,6 +268,14 @@ func add_system(p: Vector2) -> void:
 	systems.append({"p": p, "orbits": orbits,
 		"color": Color("#ffd391").lerp(Color("#b6dcff"), random.randf()),
 		"name": "SYS %02d" % (systems.size() + 1)})
+
+static func planet_offset(index: int, angle: float) -> Vector2:
+	return Vector2.from_angle(angle) * float(ORBIT_RADII[index])
+
+
+static func planet_color(index: int) -> Color:
+	return Color(GAS_COLORS[index % GAS_COLORS.size()]).lightened(0.29)
+
 
 func random_point() -> Vector2:
 	return Vector2(random.randf_range(MAP.position.x, MAP.end.x),
@@ -254,6 +341,13 @@ func minimap_texture() -> Texture2D:
 		var pixel := Vector2i((Vector2(stone.p) - MAP.position) / MAP.size * Vector2(PREVIEW_SIZE))
 		if Rect2i(Vector2i.ZERO, PREVIEW_SIZE).has_point(pixel):
 			preview.set_pixelv(pixel, preview.get_pixelv(pixel).blend(shade))
+	for system in systems:
+		var pixel := Vector2i((Vector2(system.p) - MAP.position) / MAP.size * Vector2(PREVIEW_SIZE))
+		preview.set_pixelv(pixel, Color(system.color))
+	for facility in FACILITIES:
+		var pixel := Vector2i((Vector2(facility.p) - MAP.position) / MAP.size * Vector2(PREVIEW_SIZE))
+		var marker_size := 2 if facility.id == "RelayOutpost" else 3
+		preview.fill_rect(Rect2i(pixel - Vector2i.ONE, Vector2i(marker_size, marker_size)), facility.color)
 	_minimap = ImageTexture.create_from_image(preview)
 	return _minimap
 
@@ -278,8 +372,11 @@ func _draw() -> void:
 		if visible.has_point(p):
 			draw_stone(stone)
 	for system in systems:
-		if visible.grow(130.0).has_point(system.p):
+		if visible.grow(SYSTEM_EXTENT).has_point(system.p):
 			draw_system(system)
+	for facility in FACILITIES:
+		if visible.has_point(facility.p):
+			draw_facility(facility)
 	draw_set_transform(Vector2.ZERO)
 
 const ROCK_SHAPES := 12
@@ -331,21 +428,94 @@ func draw_system(system: Dictionary) -> void:
 	var p: Vector2 = system.p
 	var tint: Color = system.color
 	var orbits: Array[float] = system.orbits
-	var font := ThemeDB.fallback_font
-	if zoom < 0.65:
-		draw_circle(p, 7.0 / zoom, Color(0.95, 0.77, 0.54, 0.14))
-		draw_circle(p, 3.3 / zoom, tint, true, -1.0, true)
-		draw_string(font, p + Vector2(10.0, -6.0) / zoom, system.name,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(13.0 / zoom), Color("#c7d2e5"))
-		return
 	for i in orbits.size():
-		var radius := 20.0 + i * 19.0
-		draw_arc(p, radius, 0.0, TAU, 72, Color(0.40, 0.59, 0.78, 0.30), 0.75 / zoom, true)
-		var body := p + Vector2.from_angle(orbits[i]) * radius
-		var color: Color = GAS_COLORS[i % GAS_COLORS.size()].lightened(0.29)
-		draw_circle(body, 2.2 + float(i % 3) * 0.9, color, true, -1.0, true)
-		if zoom >= 2.0:
-			draw_circle(body + Vector2(-0.6, -0.6), 1.1, color.lightened(0.35), true, -1.0, true)
-	for i in range(5, 1, -1):
-		draw_circle(p, i * 2.5, Color(tint, 0.035), true, -1.0, true)
-	draw_circle(p, 5.2, tint, true, -1.0, true)
+		var radius: float = ORBIT_RADII[i]
+		draw_arc(p, radius, 0.0, TAU, 96, Color(0.40, 0.59, 0.78, 0.23), 0.75 / zoom, true)
+		var body := p + planet_offset(i, orbits[i])
+		var color := planet_color(i)
+		var body_radius: float = PLANET_RADII[i]
+		draw_circle(body, body_radius, color.darkened(0.35), true, -1.0, true)
+		if body_radius * zoom > 4.0:
+			draw_circle(body - Vector2.ONE * body_radius * 0.21,
+				body_radius * 0.63, color, true, -1.0, true)
+	for i in range(4, 0, -1):
+		draw_circle(p, STAR_RADIUS * (1.0 + i * 0.12), Color(tint, 0.045), true, -1.0, true)
+	draw_circle(p, STAR_RADIUS, tint, true, -1.0, true)
+	if zoom < 0.65:
+		draw_landmark_label(p, STAR_RADIUS, system.name, Color("#c7d2e5"))
+	if system.has("defense"):
+		_draw_planet_defense(system.defense, p)
+
+
+func _draw_planet_defense(defense: Dictionary, system_position: Vector2) -> void:
+	var p: Vector2 = defense.p
+	var tint := defense_color(defense.side)
+	var satellites: PackedVector2Array = defense.satellites
+	if zoom < 0.65:
+		var radius := maxf(DEFENSE_ORBIT_RADIUS, 5.0 / zoom)
+		draw_arc(p, radius, 0.0, TAU, 36, tint, 1.0 / zoom, true)
+		var font := LANDMARK_FONT
+		var text := "×%d" % satellites.size()
+		var size := maxi(1, roundi(12.0 / zoom))
+		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		var horizontal := -1.0 if p.x < system_position.x else 1.0
+		var at := p + Vector2(horizontal * (radius + 3.0 / zoom), 11.0 / zoom)
+		if horizontal < 0.0:
+			at.x -= width
+		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+			maxi(1, roundi(3.0 / zoom)), Color("#080d19"))
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
+		return
+	draw_arc(p, DEFENSE_ORBIT_RADIUS, 0.0, TAU, 48, Color(tint, 0.65), 1.0 / zoom, true)
+	for satellite in satellites:
+		var radial := p.direction_to(satellite)
+		var lateral := radial.orthogonal()
+		var reach := maxf(3.2, 2.0 / zoom)
+		draw_line(satellite - lateral * reach, satellite + lateral * reach, tint, 1.2 / zoom, true)
+		draw_colored_polygon(PackedVector2Array([satellite + radial * reach, satellite + lateral * reach * 0.5,
+			satellite - radial * reach, satellite - lateral * reach * 0.5]), Color("#effaff"))
+
+
+func facility_label_rect(facility: Dictionary) -> Rect2:
+	var radius := _facility_radius(facility)
+	var font_size := maxi(1, roundi(13.0 / zoom))
+	var label_position: Vector2 = facility.p + Vector2(radius + 5.0 / zoom, -5.0 / zoom)
+	var baseline := (label_position - center) * view_scale + get_viewport_rect().size * 0.5
+	var label_size := LANDMARK_FONT.get_string_size(facility.name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var ascent := LANDMARK_FONT.get_ascent(font_size)
+	return Rect2(baseline - Vector2(0.0, ascent * view_scale.y), label_size * view_scale).grow(2.0)
+
+
+func _facility_radius(facility: Dictionary) -> float:
+	var minimum_pixels := 5.0 if facility.id == "RelayOutpost" else 7.0
+	return maxf(float(facility.radius), minimum_pixels / zoom)
+
+
+func draw_facility(facility: Dictionary) -> void:
+	var p: Vector2 = facility.p
+	var tint: Color = facility.color
+	var radius := _facility_radius(facility)
+	if facility.id == "Fortress":
+		var outline := PackedVector2Array([
+			p + Vector2(-radius, -radius), p + Vector2(radius, -radius),
+			p + Vector2(radius, radius), p + Vector2(-radius, radius),
+			p + Vector2(-radius, -radius)])
+		draw_colored_polygon(outline.slice(0, 4), Color("#312b33"))
+		draw_polyline(outline, tint, 1.4 / zoom, true)
+		draw_line(p - Vector2(radius, 0), p + Vector2(radius, 0), tint, 1.0 / zoom, true)
+		draw_line(p - Vector2(0, radius), p + Vector2(0, radius), tint, 1.0 / zoom, true)
+	else:
+		draw_circle(p, radius, Color("#203742"), true, -1.0, true)
+		draw_arc(p, radius, 0.0, TAU, 48, tint, 1.4 / zoom, true)
+		draw_line(p - Vector2(radius * 1.35, 0), p + Vector2(radius * 1.35, 0), tint, 1.0 / zoom, true)
+	draw_circle(p, maxf(radius * 0.21, 2.2 / zoom), tint, true, -1.0, true)
+	draw_landmark_label(p, radius, facility.name, tint)
+
+
+func draw_landmark_label(p: Vector2, radius: float, label: String, color: Color) -> void:
+	var font := LANDMARK_FONT
+	var at := p + Vector2(radius + 5.0 / zoom, -5.0 / zoom)
+	var size := maxi(1, roundi(13.0 / zoom))
+	draw_string_outline(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size,
+		maxi(1, roundi(2.0 / zoom)), Color("#080d19"))
+	draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)

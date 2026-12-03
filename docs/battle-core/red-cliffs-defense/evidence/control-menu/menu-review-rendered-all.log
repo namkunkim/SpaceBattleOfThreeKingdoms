@@ -1,0 +1,160 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 - Build 32.0.101.8626 - Compatibility - Using Device: Intel - Intel(R) Arc(TM) 130V GPU (8GB)
+
+[TRACE] .godot/menu-review-independent-r4-profile/Godot/app_userdata/SpaceBattleOfThreeKingdoms/battle_traces/battle-2026-12-03T01-10-33-29292-5192400.jsonl
+MENU_REVIEW PASS product scene auto assignment
+MENU_REVIEW PASS right-middle information only and click STOP
+MENU_REVIEW PASS no fleet popup before left click
+MENU_REVIEW PASS fleet card creates one controllable selection
+MENU_REVIEW PASS different fleet card right-click opens no menu
+MENU_REVIEW PASS same fleet card opens correct fleet ID
+MENU_REVIEW rendered fleet-direct 0
+MENU_REVIEW PASS fleet has explicit Close button
+MENU_REVIEW close rect [P: (1300.0, 887.0), S: (215.0, 32.0)] popup [P: (1290.0, 654.0), S: (235.0, 273.0)] card strip [P: (1196.0, 610.0), S: (388.0, 64.0)]
+MENU_REVIEW close panel path /root/RedCliffsDefenseBattle/@CanvasLayer@5090/@HBoxContainer@5099/FleetContextLayer/@PanelContainer@5130/@VBoxContainer@5115/CloseFleetContext in-tree true mouse_filter 0
+MENU_REVIEW hovered CloseFleetContext:<Button#299372654866>
+MENU_REVIEW PASS real Close button hides fleet popup
+MENU_REVIEW PASS fleet selection/wrong/open/close emit 0 commands
+MENU_REVIEW PASS info panel blocks both selection and orders
+MENU_REVIEW PASS found free-space movement fixture
+MENU_REVIEW PASS blank map preserves exactly one move order to selected fleet
+MENU_REVIEW PASS 2D exact site projection Fortress
+MENU_REVIEW PASS 2D left-click selection identity Fortress
+MENU_REVIEW PASS 2D selection retains takeover fleet Fortress
+MENU_REVIEW PASS 2D same site right-click opens Fortress
+MENU_REVIEW rendered 2D-Fortress 0
+MENU_REVIEW labels Fortress: ["우주 군사 요새", "LIFE 1000/1000 · 연합군", "보급 2/3회 · 1회 30%", "시설 제어", "고정포 자동 사격", "함대 수리 · 80%까지", "탄약 자동 보급", "근거리 탐지", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 2D title, site-specific control, and Close Fortress
+MENU_REVIEW PASS 2D no Fortress-only controls on other sites Fortress
+MENU_REVIEW PASS 2D allied site capture disabled Fortress
+MENU_REVIEW PASS 2D explicit Close hides Fortress
+MENU_REVIEW PASS 2D selection/open/close emit 0 commands Fortress
+MENU_REVIEW PASS 2D exact site projection RelayCity
+MENU_REVIEW PASS 2D left-click selection identity RelayCity
+MENU_REVIEW PASS 2D selection retains takeover fleet RelayCity
+MENU_REVIEW PASS 2D same site right-click opens RelayCity
+MENU_REVIEW rendered 2D-RelayCity 0
+MENU_REVIEW labels RelayCity: ["우주 중계 도시", "LIFE 250/250 · 연합군", "보급 1/3회 · 1회 20%", "시설 제어", "함대 수리 · 40%까지", "탄약 자동 보급", "근거리 탐지", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 2D title, site-specific control, and Close RelayCity
+MENU_REVIEW PASS 2D no Fortress-only controls on other sites RelayCity
+MENU_REVIEW PASS 2D allied site capture disabled RelayCity
+FPS 6.0 ships 411 state play speed 4
+MENU_REVIEW PASS 2D explicit Close hides RelayCity
+MENU_REVIEW PASS 2D selection/open/close emit 0 commands RelayCity
+MENU_REVIEW PASS 2D exact site projection RelayOutpost
+MENU_REVIEW PASS 2D left-click selection identity RelayOutpost
+MENU_REVIEW PASS 2D selection retains takeover fleet RelayOutpost
+MENU_REVIEW PASS 2D same site right-click opens RelayOutpost
+MENU_REVIEW rendered 2D-RelayOutpost 0
+MENU_REVIEW labels RelayOutpost: ["소형 중계 기지", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "시설 제어", "탄약 자동 보급", "근거리 탐지", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 2D title, site-specific control, and Close RelayOutpost
+MENU_REVIEW PASS 2D no Fortress-only controls on other sites RelayOutpost
+MENU_REVIEW PASS 2D allied site capture disabled RelayOutpost
+MENU_REVIEW PASS 2D explicit Close hides RelayOutpost
+MENU_REVIEW PASS 2D selection/open/close emit 0 commands RelayOutpost
+MENU_REVIEW PASS 2D exact site projection SYS 05
+MENU_REVIEW PASS 2D left-click selection identity SYS 05
+MENU_REVIEW PASS 2D selection retains takeover fleet SYS 05
+MENU_REVIEW PASS 2D same site right-click opens SYS 05
+MENU_REVIEW rendered 2D-SYS-05 0
+MENU_REVIEW labels SYS 05: ["SYS 05 거주 행성", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 2D title, site-specific control, and Close SYS 05
+MENU_REVIEW PASS 2D no Fortress-only controls on other sites SYS 05
+MENU_REVIEW PASS 2D allied site capture disabled SYS 05
+MENU_REVIEW PASS 2D explicit Close hides SYS 05
+MENU_REVIEW PASS 2D selection/open/close emit 0 commands SYS 05
+MENU_REVIEW PASS 2D exact site projection SYS 02
+MENU_REVIEW PASS 2D left-click selection identity SYS 02
+MENU_REVIEW PASS 2D selection retains takeover fleet SYS 02
+MENU_REVIEW PASS 2D same site right-click opens SYS 02
+MENU_REVIEW rendered 2D-SYS-02 0
+MENU_REVIEW labels SYS 02: ["SYS 02 거주 행성", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 2D title, site-specific control, and Close SYS 02
+MENU_REVIEW PASS 2D no Fortress-only controls on other sites SYS 02
+MENU_REVIEW PASS 2D allied site capture disabled SYS 02
+MENU_REVIEW PASS 2D explicit Close hides SYS 02
+MENU_REVIEW PASS 2D selection/open/close emit 0 commands SYS 02
+MENU_REVIEW PASS 2D exact site projection SYS 03
+MENU_REVIEW PASS 2D left-click selection identity SYS 03
+MENU_REVIEW PASS 2D selection retains takeover fleet SYS 03
+MENU_REVIEW PASS 2D same site right-click opens SYS 03
+MENU_REVIEW rendered 2D-SYS-03 0
+MENU_REVIEW labels SYS 03: ["SYS 03 거주 행성", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 2D title, site-specific control, and Close SYS 03
+MENU_REVIEW PASS 2D no Fortress-only controls on other sites SYS 03
+MENU_REVIEW PASS 2D allied site capture disabled SYS 03
+MENU_REVIEW PASS 2D explicit Close hides SYS 03
+MENU_REVIEW PASS 2D selection/open/close emit 0 commands SYS 03
+FPS 4.0 ships 411 state play speed 4
+MENU_REVIEW PASS 3D exact site projection Fortress
+MENU_REVIEW PASS 3D left-click selection identity Fortress
+MENU_REVIEW PASS 3D selection retains takeover fleet Fortress
+MENU_REVIEW PASS 3D same site right-click opens Fortress
+MENU_REVIEW rendered 3D-Fortress 0
+MENU_REVIEW labels Fortress: ["우주 군사 요새", "LIFE 1000/1000 · 연합군", "보급 2/3회 · 1회 30%", "시설 제어", "고정포 자동 사격", "함대 수리 · 80%까지", "탄약 자동 보급", "근거리 탐지", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 3D title, site-specific control, and Close Fortress
+MENU_REVIEW PASS 3D no Fortress-only controls on other sites Fortress
+MENU_REVIEW PASS 3D allied site capture disabled Fortress
+MENU_REVIEW PASS 3D explicit Close hides Fortress
+MENU_REVIEW PASS 3D selection/open/close emit 0 commands Fortress
+MENU_REVIEW PASS 3D exact site projection RelayCity
+MENU_REVIEW PASS 3D left-click selection identity RelayCity
+MENU_REVIEW PASS 3D selection retains takeover fleet RelayCity
+MENU_REVIEW PASS 3D same site right-click opens RelayCity
+MENU_REVIEW rendered 3D-RelayCity 0
+MENU_REVIEW labels RelayCity: ["우주 중계 도시", "LIFE 250/250 · 연합군", "보급 1/3회 · 1회 20%", "시설 제어", "함대 수리 · 40%까지", "탄약 자동 보급", "근거리 탐지", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 3D title, site-specific control, and Close RelayCity
+MENU_REVIEW PASS 3D no Fortress-only controls on other sites RelayCity
+MENU_REVIEW PASS 3D allied site capture disabled RelayCity
+MENU_REVIEW PASS 3D explicit Close hides RelayCity
+MENU_REVIEW PASS 3D selection/open/close emit 0 commands RelayCity
+FPS 8.0 ships 411 state play speed 4
+MENU_REVIEW PASS 3D exact site projection RelayOutpost
+MENU_REVIEW PASS 3D left-click selection identity RelayOutpost
+MENU_REVIEW PASS 3D selection retains takeover fleet RelayOutpost
+MENU_REVIEW PASS 3D same site right-click opens RelayOutpost
+MENU_REVIEW rendered 3D-RelayOutpost 0
+MENU_REVIEW labels RelayOutpost: ["소형 중계 기지", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "시설 제어", "탄약 자동 보급", "근거리 탐지", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 3D title, site-specific control, and Close RelayOutpost
+MENU_REVIEW PASS 3D no Fortress-only controls on other sites RelayOutpost
+MENU_REVIEW PASS 3D allied site capture disabled RelayOutpost
+MENU_REVIEW PASS 3D explicit Close hides RelayOutpost
+MENU_REVIEW PASS 3D selection/open/close emit 0 commands RelayOutpost
+MENU_REVIEW PASS 3D exact site projection SYS 05
+MENU_REVIEW PASS 3D left-click selection identity SYS 05
+MENU_REVIEW PASS 3D selection retains takeover fleet SYS 05
+MENU_REVIEW PASS 3D same site right-click opens SYS 05
+MENU_REVIEW rendered 3D-SYS-05 0
+MENU_REVIEW labels SYS 05: ["SYS 05 거주 행성", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 3D title, site-specific control, and Close SYS 05
+MENU_REVIEW PASS 3D no Fortress-only controls on other sites SYS 05
+MENU_REVIEW PASS 3D allied site capture disabled SYS 05
+MENU_REVIEW PASS 3D explicit Close hides SYS 05
+MENU_REVIEW PASS 3D selection/open/close emit 0 commands SYS 05
+MENU_REVIEW PASS 3D exact site projection SYS 02
+MENU_REVIEW PASS 3D left-click selection identity SYS 02
+MENU_REVIEW PASS 3D selection retains takeover fleet SYS 02
+MENU_REVIEW PASS 3D same site right-click opens SYS 02
+MENU_REVIEW rendered 3D-SYS-02 0
+MENU_REVIEW labels SYS 02: ["SYS 02 거주 행성", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 3D title, site-specific control, and Close SYS 02
+MENU_REVIEW PASS 3D no Fortress-only controls on other sites SYS 02
+MENU_REVIEW PASS 3D allied site capture disabled SYS 02
+FPS 11.0 ships 411 state play speed 4
+MENU_REVIEW PASS 3D explicit Close hides SYS 02
+MENU_REVIEW PASS 3D selection/open/close emit 0 commands SYS 02
+MENU_REVIEW PASS 3D exact site projection SYS 03
+MENU_REVIEW PASS 3D left-click selection identity SYS 03
+MENU_REVIEW PASS 3D selection retains takeover fleet SYS 03
+MENU_REVIEW PASS 3D same site right-click opens SYS 03
+MENU_REVIEW rendered 3D-SYS-03 0
+MENU_REVIEW labels SYS 03: ["SYS 03 거주 행성", "LIFE 150/150 · 연합군", "보급 1/1회 · 1회 10%", "선택 함대로 점령 명령", "위치 보기", "닫기"]
+MENU_REVIEW PASS 3D title, site-specific control, and Close SYS 03
+MENU_REVIEW PASS 3D no Fortress-only controls on other sites SYS 03
+MENU_REVIEW PASS 3D allied site capture disabled SYS 03
+MENU_REVIEW PASS 3D explicit Close hides SYS 03
+MENU_REVIEW PASS 3D selection/open/close emit 0 commands SYS 03
+MENU_REVIEW PASS AI card opens correct read-only identity
+MENU_REVIEW rendered fleet-ai 0
+MENU_REVIEW PASS AI fleet exposes no command buttons
+MENU_REVIEW RESULT 122/122 passed

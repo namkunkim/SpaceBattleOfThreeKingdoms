@@ -313,9 +313,14 @@ func decision_progress() -> Dictionary:
 # 아군 전대의 명령 상태 스냅숏 {id: [has_move, move_to, target_id, defense]}.
 func order_snapshot() -> Dictionary:
 	var out := {}
+	var sim: BattleSim = battle.sim
 	for f in battle.fleets:
-		if f.side == 0 and not f.dead:
-			out[f.id] = [f.has_move, f.move_to, f.target.id if f.target else -1, f.defense]
+		if f.side != 0 or f.dead:
+			continue
+		var fleet := sim.st.by_id(f.id)
+		if sim.morale != null and fleet != null and sim.morale.forced(fleet):
+			continue
+		out[f.id] = [f.has_move, f.move_to, f.target.id if f.target else -1, f.defense]
 	return out
 
 # 스냅숏의 명령 상태로 되돌린다. 코어에서는 "직전 상태로 돌아가는 새 명령"(restore)으로 발행되고 명령 기록에 남는다(U2).

@@ -71,7 +71,7 @@ func _run() -> void:
 	change_scene_to_file(ENTRY)
 	await _frames(6)
 	var menu := _find_button(current_scene, "적벽대전 3D")
-	if not _check(menu != null and _has_sector_home_menu(current_scene.screen), "home shows only Red Cliffs 3D and Settings"):
+	if not _check(menu != null and _has_sector_home_menu(current_scene.screen), "home shows Red Cliffs Defense, Red Cliffs 3D, and Settings"):
 		quit(1)
 		return
 	await _capture("01-home-menu")
@@ -107,14 +107,22 @@ func _run() -> void:
 		var vertical := SectorMap.to_battle(Vector2(map.vertical_axis(y), y), bounds)
 		open_lanes = open_lanes and terrain.can_traverse(horizontal, horizontal) and terrain.can_traverse(vertical, vertical)
 	_check(open_lanes and not terrain.navigation_blockers().is_empty(), "density blockers leave both visible cross lanes open")
-	var restricted_area := 0.0
-	for polygon: PackedVector2Array in terrain.navigation_blockers():
-		var signed_area := 0.0
-		for i in polygon.size():
-			signed_area += polygon[i].cross(polygon[(i + 1) % polygon.size()])
-		restricted_area += absf(signed_area) * 0.5
-	_check(absf(restricted_area / (bounds.x * bounds.y) - 0.60) < 0.005,
-		"navigation polygons cover approximately 60 percent of the battlefield")
+	var blocked_area := 0.0
+	var expected_edges := PackedVector3Array()
+	for polygon in terrain.navigation_blockers():
+		var twice_area := 0.0
+		for index in polygon.size():
+			var next := (index + 1) % polygon.size()
+			twice_area += polygon[index].cross(polygon[next])
+			expected_edges.append(battle.w3(polygon[index]))
+			expected_edges.append(battle.w3(polygon[next]))
+		blocked_area += absf(twice_area) * 0.5
+	_check(absf(blocked_area / (bounds.x * bounds.y) - 0.60) < 0.001,
+		"navigation blockers cover approximately 60 percent of the map")
+	var blocked_mesh: ArrayMesh = battle.view3d.navigation_blockers.mesh
+	_check(blocked_mesh.get_surface_count() == 2
+		and blocked_mesh.surface_get_arrays(1)[Mesh.ARRAY_VERTEX] == expected_edges,
+		"3D mesh follows every movement blocker edge in world coordinates")
 	var recorded_from := [Vector2(721.718, 555.473), Vector2(674.107, 580.161), Vector2(693.551, 568.871)]
 	var recorded_goals := [Vector2(806.214, 597.031), Vector2(758.603, 621.719), Vector2(778.047, 610.429)]
 	var recorded_routes_open := true
@@ -189,6 +197,10 @@ func _run() -> void:
 	var overview = battle.sector_controls.overview_button
 	var detail = battle.sector_controls.detail_button
 	_check(battle.view3d.map.visible and overview.visible, "2D sector renders above main battle")
+	_check(not battle.view3d.navigation_blockers.visible, "2D draws blockers through the map overlay")
+	_check_sector_landmarks(battle)
+	_check_strategic_approaches(battle)
+	_check_satellite_volley_presentation(battle)
 	_check(_map_covers_viewport(battle), "maximum zoom-out fills all four viewport edges")
 	var viewport := root.get_visible_rect().size
 	var original_max_zoom := minf(bounds.x / viewport.x, bounds.y / viewport.y) * 0.5
@@ -449,6 +461,9 @@ func _run() -> void:
 	_click(detail.get_global_rect().get_center())
 	await _frames(5)
 	_check(not battle.rig.overview and battle.view3d.terrain.visible and battle.selected == [second], "3D switch retains selection")
+	_check(battle.view3d.navigation_blockers.visible
+		and battle.view3d.navigation_blockers.mesh == blocked_mesh,
+		"camera zoom and the 3D switch preserve the same blocker geometry")
 	await _capture("04-sector-3d")
 	battle.cam_pos = second.pos
 	battle.cam_z = battle.rig.zoom_for_span(battle.rig.DETAIL_SPAN)
@@ -555,13 +570,13 @@ func _run() -> void:
 	await _capture("05-returned-home")
 	var entry = current_scene
 	var settings := _find_button(entry, "설정")
-	if _check(settings != null and _has_sector_home_menu(entry.screen), "returning home restores the two menu entries"):
+	if _check(settings != null and _has_sector_home_menu(entry.screen), "returning home restores the three home actions"):
 		_click(settings.get_global_rect().get_center())
 		await _frames()
 		if _check(is_instance_valid(entry.screen._settings_overlay) and not entry.screen.body.visible, "Settings still opens from home"):
 			entry.screen._settings_overlay.closed.emit()
 			await _frames()
-			_check(entry.screen.body.visible and _has_sector_home_menu(entry.screen), "closing Settings restores the two menu entries")
+			_check(entry.screen.body.visible and _has_sector_home_menu(entry.screen), "closing Settings restores the three home actions")
 	menu = _find_button(current_scene, "적벽대전 3D")
 	if menu:
 		menu.pressed.emit()
@@ -577,7 +592,7 @@ func _run() -> void:
 	quit(0 if failures == 0 else 1)
 
 func _has_sector_home_menu(screen: Control) -> bool:
-	return screen.buttons.map(func(button: Button): return button.text) == ["적벽대전 3D", "설정"]
+	return screen.buttons.map(func(button: Button): return button.text) == ["적벽 방어전 · 강하의 마지막 교신", "적벽대전 3D", "설정"]
 
 func _check_gameplay_review_fixes(battle: Node) -> void:
 	var deck = battle.presentation.hud
@@ -789,7 +804,7 @@ func _check_continuous_sector(battle: Node) -> void:
 	_check(_combat_range_probe(battle.sim) == full_result and state.move_to == pending_destination,
 		"returning to 2D preserves continuous combat boundaries and the route")
 	await _capture("76-sector-live-2d")
-	battle.cam_pos = SectorMap.to_battle(SectorMap.CENTRAL_SYSTEM, battle.field())
+	battle.cam_pos = SectorMap.to_battle(SectorMap.RELOCATED_SYSTEMS["SYS 05"], battle.field())
 	battle.rig.clamp_cam()
 	await _frames()
 	await _capture("77-sector-system-detail")
@@ -1514,3 +1529,144 @@ func _fighter(battle: Node) -> void:
 			await _capture("70-sector-3d-missile-impact")
 			battle.sector_overlay.events.clear()
 		battle.sector_overlay.set_process(true)
+
+
+func _check_sector_landmarks(battle) -> void:
+	var map: SectorMap = battle.view3d.map
+	var landmarks: Node3D = battle.view3d.terrain.get_node("Landmarks")
+	var system_names := map.systems.map(func(system: Dictionary) -> String: return system.name)
+	_check(system_names == ["SYS 02", "SYS 03", "SYS 05"] and landmarks.get_child_count() == 6,
+		"only the three strategic systems and three facilities share the sector layout")
+	for system in map.systems:
+		var center: Vector2 = system.p
+		var anchor := landmarks.get_node(NodePath(system.name)) as Node3D
+		_check(center == SectorMap.RELOCATED_SYSTEMS[system.name]
+			and Vector2(anchor.position.x, anchor.position.z).is_equal_approx(center),
+			"same strategic position in 2D and 3D for " + system.name)
+		var star := anchor.get_node("Star") as MeshInstance3D
+		var outer := anchor.get_node("Planet%d" % system.orbits.size()) as MeshInstance3D
+		var offset := Vector2(outer.position.x, outer.position.z)
+		_check(is_equal_approx(star.mesh.radius, SectorMap.STAR_RADIUS)
+			and offset.is_equal_approx(SectorMap.planet_offset(system.orbits.size() - 1, system.orbits.back())),
+			"shared sphere and orbit scale for " + system.name)
+		var reserved: bool = map.systems.any(func(other):
+			return other.name != system.name and center.distance_to(other.p) < SectorMap.SYSTEM_EXTENT * 2.0)
+		_check(not reserved, "system orbit footprints are separated for " + system.name)
+		if system.has("defense"):
+			var dedicated := true
+			var centers: PackedVector2Array = system.defense.satellites
+			for i in centers.size():
+				var satellite := anchor.get_node("PlanetDefense/Satellite%d" % (i + 1)) as Node3D
+				var model := satellite.get_node("Model") as Node3D
+				var satellite_offset: Vector2 = centers[i] - Vector2(system.defense.p)
+				dedicated = dedicated and model.scene_file_path.get_file() == "ods-600-defense-satellite.glb" \
+					and Vector2(satellite.position.x, satellite.position.z).is_equal_approx(satellite_offset)
+			_check(centers.size() == 6 and dedicated,
+				"each defensive orbit uses six dedicated ODS-600 models on shared positions: " + system.name)
+	for facility in SectorMap.FACILITIES:
+		var point := SectorMap.to_battle(facility.p, battle.field())
+		var anchor := landmarks.get_node(NodePath(facility.id)) as Node3D
+		_check(Vector2(anchor.position.x, anchor.position.z).is_equal_approx(facility.p)
+			and battle.sim.terrain.can_traverse(point, point),
+			"facility is shared by both views and accessible from a clear lane: " + facility.id)
+		var model := anchor.get_node("Model") as Node3D
+		_check(not model.scene_file_path.is_empty()
+			and not model.find_children("*", "MeshInstance3D", true, false).is_empty(),
+			"facility instantiates its final POC model: " + facility.id)
+
+
+	var relay_model := landmarks.get_node("RelayCity/Model") as Node3D
+	var outpost_model := landmarks.get_node("RelayOutpost/Model") as Node3D
+	_check(outpost_model.scene_file_path.get_file() == "srp-relay-outpost.glb"
+		and relay_model.scene_file_path.get_file() == "oth-04.glb",
+		"the outpost uses the dedicated SRP while the city keeps its own model")
+	_check(is_equal_approx(_facility_plane_diameter(outpost_model), 16.0)
+		and is_equal_approx(_facility_plane_diameter(relay_model), 32.0),
+		"the dedicated outpost preserves a plane diameter half that of the relay city")
+
+
+func _facility_plane_diameter(model: Node3D) -> float:
+	var local := (model.get_parent() as Node3D).global_transform.affine_inverse()
+	var bounds := AABB()
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh_bounds := (local * part.global_transform) * part.get_aabb()
+		bounds = bounds.merge(mesh_bounds) if bounds.has_volume() else mesh_bounds
+	return maxf(bounds.size.x, bounds.size.z)
+
+
+func _check_strategic_approaches(battle) -> void:
+	var map: SectorMap = battle.view3d.map
+	var bounds: Vector2 = battle.field()
+	var terrain: BattleTerrain = battle.sim.terrain
+	var sites := SectorMap.RELOCATED_SYSTEMS.duplicate()
+	for facility in SectorMap.FACILITIES:
+		sites[facility.id] = facility.p
+	for site_name in sites:
+		var p: Vector2 = sites[site_name]
+		var entries := PackedVector2Array()
+		if site_name == "RelayCity":
+			# The terminal is accessible directly from all three arms it serves.
+			entries.append(Vector2(-500.0, map.horizontal_axis(-500.0)))
+			entries.append(Vector2(500.0, map.horizontal_axis(500.0)))
+			entries.append(Vector2(map.vertical_axis(620.0), 620.0))
+		elif site_name == "RelayOutpost":
+			entries.append(Vector2(-107.0, -137.0))
+			entries.append(Vector2(620.0, map.horizontal_axis(620.0)))
+			entries.append(Vector2(map.vertical_axis(450.0), 450.0))
+
+		elif absf(p.x) > absf(p.y):
+			for x in [p.x - 300.0, p.x + 300.0]:
+				entries.append(Vector2(x, map.horizontal_axis(x)))
+		else:
+			for y in [p.y - 300.0, p.y + 300.0]:
+				entries.append(Vector2(map.vertical_axis(y), y))
+		var destination := SectorMap.to_battle(p, bounds)
+		var passable := true
+		for entry in entries:
+			var origin := SectorMap.to_battle(entry, bounds)
+			for formation_id in SectorFormation.POLICY.ids:
+				for offset in SectorFormation.group_offsets(6, formation_id,
+						origin.direction_to(destination).angle(), battle.sim.salvo.C.movement.bundle_gap):
+					passable = passable and terrain.can_traverse(origin + offset, destination + offset)
+		_check(passable, "all six-fleet formations can approach " + site_name + " on direct coordinates")
+
+	var fortress: Vector2 = sites.Fortress
+	var gate := SectorMap.to_battle(Vector2(map.vertical_axis(-780.0), -780.0), bounds)
+	var inside := SectorMap.to_battle(fortress, bounds)
+	var deployment_span := Vector2(bounds.x * SectorMap.ORIGINAL_MAP.size.x / SectorMap.MAP.size.x * 0.08, 0.0)
+	_check(terrain.can_traverse(inside - deployment_span, inside + deployment_span)
+		and not terrain.can_traverse(gate - deployment_span, gate + deployment_span)
+		and terrain.can_traverse(gate, inside),
+		"the fortress has room to deploy on the inner side of the northern choke point")
+
+
+func _check_satellite_volley_presentation(battle) -> void:
+	var overlay = battle.sector_overlay
+	var target = battle.alive(0)[0]
+	var origin: Vector2 = target.pos + Vector2(12.0, -9.0)
+	var event := {
+		"tick": 1, "sq": -1, "other": target.id, "kind": "salvo", "pos": target.pos,
+		"value": {"origin": origin, "site": "fixture", "satellite": 0,
+			"side": 1, "cat": "line_fire", "hit": true, "n": 1},
+	}
+	var previous_count: int = overlay.events.size()
+	overlay.add_salvo(event)
+	_check(overlay.events.size() == previous_count + 1,
+		"visible defense satellite volley does not need a source fleet")
+	if overlay.events.size() > previous_count:
+		var salvo: Dictionary = overlay.events.pop_back()
+		var shots: Array = overlay._shots_for(salvo)
+		var elevation := SectorMap.SYSTEM_ELEVATION * SectorMap.model_scale(battle.field())
+		_check(shots.size() == 1 and shots[0].origin.is_equal_approx(battle.w3(origin, elevation)),
+			"satellite shot originates at the modeled orbit")
+		var original_contact: String = target.contact
+		target.contact = "lost"
+		var suppressed: Array = overlay._shots_for(salvo)
+		overlay.add_salvo(event)
+		target.contact = original_contact
+		_check(suppressed.is_empty() and overlay.events.size() == previous_count,
+			"lost target suppresses new and in-flight satellite beams")
+	event.other = -1
+	overlay.add_salvo(event)
+	_check(overlay.events.size() == previous_count,
+		"fog-redacted targets receive no precise satellite beam")

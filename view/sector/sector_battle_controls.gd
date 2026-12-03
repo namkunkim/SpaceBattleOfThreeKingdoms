@@ -2,6 +2,8 @@ extends HBoxContainer
 
 const ScreenRecorder := preload("res://view/sector/sector_screen_recorder.gd")
 
+const CONTEXT_FONT := preload("res://assets/fonts/Pretendard-Medium.otf")
+
 var battle: Node
 var orbiting := false
 var fighter_sources: Array = []
@@ -11,7 +13,10 @@ var choice_layer: Control
 var choice_positions: Dictionary[int, Vector2] = {}
 var context_panel: PanelContainer
 var context_label: Label
-var context_actions: GridContainer
+var context_actions: VBoxContainer
+var context_fighter: Button
+var context_read_only: Label
+var context_fleet: BattleViewModel.FleetView
 var group_button: Button
 var release_button: Button
 var gather_button: Button
@@ -49,27 +54,67 @@ func setup(host: Node) -> void:
 	get_parent().add_child(choice_layer)
 	context_panel = PanelContainer.new()
 	context_panel.position = Vector2(24, 150)
-	context_panel.custom_minimum_size.x = 215
+	context_panel.custom_minimum_size.x = 235
+	var context_style := StyleBoxFlat.new()
+	context_style.bg_color = Color("#121b2a")
+	context_style.border_color = Color("#8f774b")
+	context_style.set_border_width_all(1)
+	context_style.set_corner_radius_all(4)
+	context_style.content_margin_left = 10.0
+	context_style.content_margin_right = 10.0
+	context_style.content_margin_top = 8.0
+	context_style.content_margin_bottom = 8.0
+	context_panel.add_theme_stylebox_override("panel", context_style)
 	context_label = Label.new()
-	context_label.add_theme_font_override("font", preload("res://assets/fonts/Pretendard-Medium.otf"))
+	context_label.add_theme_font_override("font", CONTEXT_FONT)
+	context_label.add_theme_color_override("font_color", Color("#f5cd86"))
 	var context_box := VBoxContainer.new()
+	context_box.add_theme_constant_override("separation", 7)
 	context_panel.add_child(context_box)
 	context_box.add_child(context_label)
-	context_actions = GridContainer.new()
-	context_actions.columns = 2
+	context_read_only = Label.new()
+	context_read_only.add_theme_font_override("font", CONTEXT_FONT)
+	context_box.add_child(context_read_only)
+	context_actions = VBoxContainer.new()
 	context_box.add_child(context_actions)
-	for action in ["move", "face", "stop", "attack"]:
-		var button := Button.new()
-		button.focus_mode = Control.FOCUS_NONE
-		button.text = {"move": "이동", "face": "방향 전환", "stop": "정지", "attack": "공격"}[action]
-		if action == "stop":
-			button.pressed.connect(func(): battle.do_cmd("stop"))
-		else:
-			button.pressed.connect(begin_order.bind(action))
-		context_actions.add_child(button)
-	get_parent().add_child(context_panel)
+	var movement := _context_section("기동")
+	_context_button(movement, "이동", _run_context_action.bind("move"))
+	_context_button(movement, "방향 전환", _run_context_action.bind("face"))
+	_context_button(movement, "정지", _run_context_action.bind("stop"))
+	_context_button(movement, "후퇴", _run_context_action.bind("retreat"))
+	var combat := _context_section("교전")
+	_context_button(combat, "공격 지정", _run_context_action.bind("attack"))
+	context_fighter = _context_button(combat, "함재기 1회 공격", _run_context_action.bind("fighter"))
+	var close := _context_button(context_box, "닫기", close_context)
+	close.name = "CloseFleetContext"
+	# The cards live in the main HUD canvas (5). The popup must receive clicks above them.
+	var context_layer := CanvasLayer.new()
+	context_layer.name = "FleetContextLayer"
+	context_layer.layer = 6
+	add_child(context_layer)
+	context_layer.add_child(context_panel)
 	context_panel.hide()
 	hide()
+
+func _context_section(title: String) -> GridContainer:
+	var label := Label.new()
+	label.text = title
+	label.add_theme_font_override("font", CONTEXT_FONT)
+	label.add_theme_color_override("font_color", Color("#b9c9d8"))
+	context_actions.add_child(label)
+	var buttons := GridContainer.new()
+	buttons.columns = 2
+	context_actions.add_child(buttons)
+	return buttons
+
+func _context_button(parent: Container, title: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.add_theme_font_override("font", CONTEXT_FONT)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
 
 func _build_recording_controls() -> void:
 	var recorder := ScreenRecorder.new()
@@ -82,6 +127,9 @@ func _build_recording_controls() -> void:
 	var folder := _button("저장 폴더", recorder.open_directory)
 	folder.name = "RecordingFolder"
 	folder.tooltip_text = "녹화 파일이 저장되는 폴더 열기"
+	var result: Control = battle.presentation.hud.screens.get("result") if battle.presentation != null else null
+	if result != null:
+		result.stop_recording = recorder.stop
 	recorder.status_changed.connect(func():
 		match recorder.state:
 			ScreenRecorder.State.RECORDING:
@@ -91,6 +139,15 @@ func _build_recording_controls() -> void:
 			ScreenRecorder.State.IDLE:
 				button.text = "● 녹화 시작"
 		button.disabled = recorder.state == ScreenRecorder.State.SAVING
+		if result != null:
+			match recorder.state:
+				ScreenRecorder.State.RECORDING:
+					result.set_recording_status("■ 녹화 중지", true)
+				ScreenRecorder.State.SAVING:
+					result.set_recording_status("MP4 저장 중…", false)
+				ScreenRecorder.State.IDLE:
+					var message := recorder.message if result.visible and result.recording_button.visible else ""
+					result.set_recording_status(message, false)
 		folder.tooltip_text = recorder.last_clip if not recorder.last_clip.is_empty() else "녹화 파일이 저장되는 폴더 열기"
 		if not recorder.message.is_empty():
 			battle.toast(recorder.message))
@@ -167,12 +224,53 @@ func show_fleet_choices(fleets: Array, point: Vector2, choose_fleet: Callable) -
 			close_fleet_choices()
 			choose_fleet.call(fleet))
 
-func open_context(fleet: BattleViewModel.FleetView) -> void:
-	context_label.text = "%s 함대\n%d척 · %s" % [fleet.fname, int(fleet.ships), "이동 중" if fleet.has_move else "대기"]
-	context_actions.visible = fleet.side == 0
+func open_context(fleet: BattleViewModel.FleetView, point := Vector2.INF) -> void:
+	context_fleet = fleet
+	if not _context_target_available():
+		close_context()
+		return
+	var can_command := _context_can_command()
+	if fleet.contact == "estimated":
+		context_label.text = "미확인 함대\n추정 접촉"
+	else:
+		context_label.text = "%s 함대\n%d척 · %s" % [fleet.fname, int(fleet.ships), "이동 중" if fleet.has_move else "대기"]
+	context_actions.visible = can_command
+	context_fighter.visible = can_command and not battle.placing and float(fleet.ranges.get("fighter", 0.0)) > 0.0
+	context_read_only.visible = not can_command
+	context_read_only.text = "동맹 AI 함대 · 조회 전용" if fleet.side == 0 else "조회 전용"
+	context_panel.reset_size()
+	if point.is_finite():
+		var margin := Vector2(8.0, 8.0)
+		var extent := get_viewport_rect().size - context_panel.get_combined_minimum_size() - margin
+		context_panel.position = (point + Vector2(12.0, 12.0)).clamp(margin, extent.max(margin))
 	context_panel.show()
 
+func _context_target_available() -> bool:
+	if context_fleet == null or context_fleet.dead or context_fleet.contact == "lost":
+		return false
+	if battle.by_id(context_fleet.id) != context_fleet:
+		return false
+	if context_fleet.side == 0:
+		var fleet: FleetState = battle.sim.st.by_id(context_fleet.id)
+		return fleet != null and not battle.sim._retreating(fleet)
+	return true
+
+func _context_can_command() -> bool:
+	return (context_fleet.side == 0 and battle.can_command_sector_fleet(context_fleet.id)
+		and battle.my_sel().has(context_fleet))
+
+func _run_context_action(action: String) -> void:
+	var available := _context_target_available() and _context_can_command()
+	close_context()
+	if not available:
+		return
+	if action in ["stop", "retreat", "fighter"]:
+		battle.do_cmd(action)
+	else:
+		begin_order(action)
+
 func close_context() -> void:
+	context_fleet = null
 	context_panel.hide()
 
 func close_fleet_choices() -> void:
@@ -194,6 +292,15 @@ func _process(delta: float) -> void:
 		close_context()
 		return
 	var selection: Array = battle.my_sel()
+	if context_panel.visible:
+		if not _context_target_available() or (context_actions.visible and not _context_can_command()):
+			close_context()
+		else:
+			var show_fighter: bool = (context_actions.visible and not battle.placing
+				and float(context_fleet.ranges.get("fighter", 0.0)) > 0.0)
+			if context_fighter.visible != show_fighter:
+				context_fighter.visible = show_fighter
+				context_panel.reset_size()
 	var shared_group: bool = battle.sector_group_number(selection) != 0
 	group_button.disabled = selection.size() < 2 or shared_group
 	release_button.disabled = not shared_group
@@ -313,6 +420,10 @@ func _handle_order_input(event: InputEvent) -> bool:
 	return true
 
 func _input(event: InputEvent) -> void:
+	if (context_panel.visible and event is InputEventMouseButton and event.pressed
+			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]
+			and not context_panel.get_global_rect().has_point(event.position)):
+		close_context()
 	if not orbiting:
 		return
 	if event is InputEventMouseMotion:

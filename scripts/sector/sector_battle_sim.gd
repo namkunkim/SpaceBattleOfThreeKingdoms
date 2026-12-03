@@ -1,5 +1,7 @@
 extends BattleSim
 
+const OperationVictory := preload("res://scripts/sector/sector_operation_victory.gd")
+const OperationAi := preload("res://scripts/sector/sector_operation_ai.gd")
 const SectorSalvo := preload("res://scripts/sector/sector_salvo.gd")
 const SectorMap := preload("res://view/sector/sector_map.gd")
 const RANGE_SCALE := 0.36
@@ -12,14 +14,47 @@ const BERTH_CAPACITY := 2
 const HOLD_SEARCH_DIRECTIONS := 16
 const HOLD_LOCAL_RINGS := 6
 const FORMATION_MOBILITY_BP := {"FRM-06": 5000, "FRM-05": 0, "FRM-01": 0, "FRM-02": 0, "FRM-03": -5000}
+const PLANET_DEFENSE_INTERVAL_S := 3.0
+const PLANET_DEFENSE_DAMAGE := 100.0
+
+# The stock engine keeps delayed Wei fleets in its roster from time zero.
+# Operation-specific weapons and sensors must keep their arrival lock.
+class OperationSalvo extends SectorSalvo:
+	func _pick_target(fleet: FleetState, category: String) -> Dictionary:
+		if sim.st.tick < fleet.wait:
+			return {"tgt": null, "q": []}
+		return super._pick_target(fleet, category)
+
+	func _resolve(shot: Dictionary) -> void:
+		var source: FleetState = shot.src
+		var target: FleetState = shot.tgt
+		var mission: OperationVictory = sim.get("operation")
+		if mission != null and source.id >= 0 and source.side != target.side and mission.fortress_protects(target):
+			shot = shot.duplicate()
+			shot.dmg = float(shot.dmg) * 0.70
+		super._resolve(shot)
+
 
 class SectorSkills extends SkillCore:
+	func ai_eval(fleet: FleetState, view := {}) -> void:
+		if sim.get("operation") != null and sim.st.tick < fleet.wait:
+			return
+		super.ai_eval(fleet, view)
+
 	func extends_detection(fleet: FleetState) -> bool:
 		return flag(fleet, "reveal_radius") or mul(fleet, "sensor_mul_bp") > BattleRules.BP
 
 	func reveals(side: int, target: FleetState, orders := false) -> bool:
+		var mission: OperationVictory = sim.get("operation")
+		if mission != null:
+			if sim.st.tick < target.wait:
+				return false
+			if not orders and mission.facility_reveals(side, target):
+				return true
 		for observer: FleetState in sim.st.fleets:
 			if observer.side != side or observer.dead or observer.out != "":
+				continue
+			if mission != null and sim.st.tick < observer.wait:
 				continue
 			if observer.pos.distance_squared_to(target.pos) > SCOUT_RANGE * SCOUT_RANGE:
 				continue
@@ -37,6 +72,8 @@ class SectorDetection extends Detection:
 		return super.score(sensor, observer, target) if in_view(observer, target) else -1
 
 	func in_view(observer: FleetState, target: FleetState) -> bool:
+		if sim.get("operation") != null and (sim.st.tick < observer.wait or sim.st.tick < target.wait):
+			return false
 		var reach := view_range(observer)
 		return observer.out.is_empty() and observer.pos.distance_squared_to(target.pos) <= reach * reach
 
@@ -47,6 +84,8 @@ var _berth_holds: Dictionary[int, Vector2] = {}
 var _berth_relocations: Dictionary[int, bool] = {}
 var _sector_formation_args := {}
 var _ordered_headings: Dictionary[int, float] = {}
+var _planet_batteries: Array[Dictionary] = []
+var operation: OperationVictory
 
 func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary = {}) -> void:
 	super(seed_id, hz, _sector_profile(profile))
@@ -64,6 +103,187 @@ func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary 
 			fleet.home = point
 			fleet.spawn = point
 			settled[fleet.id] = point
+	var rules: Dictionary = profile.get("sector_operation", {})
+	if not rules.is_empty() and victory != null:
+		operation = OperationVictory.new(self, victory.V, rules)
+		victory = operation
+		if cai != null:
+			cai = OperationAi.new(cai.A, operation)
+	if salvo is SectorSalvo:
+		for site in SectorMap.defended_planets():
+			var launchers: PackedVector2Array = site.satellites.duplicate()
+			for index in launchers.size():
+				launchers[index] = SectorMap.to_battle(launchers[index], rs.world)
+			_planet_batteries.append({"site": site.system, "side": 0 if operation != null else site.side,
+				"center": SectorMap.to_battle(site.p, rs.world), "launchers": launchers,
+				"ready_tick": 0, "next_launcher": 0})
+
+
+func _update_planet_batteries(timers: bool) -> void:
+	if not timers or _planet_batteries.is_empty():
+		return
+	# A defended planet shares one firing cadence across all of its satellites.
+	var interval := BattleRules.ticks(PLANET_DEFENSE_INTERVAL_S, st.hz)
+	for battery in _planet_batteries:
+		if st.tick < battery.ready_tick:
+			continue
+		var side: int = battery.side
+		if operation != null:
+			if not operation.site_active(battery.site):
+				continue
+			side = operation.site_owner(battery.site)
+		var target := _planet_defense_target(battery.center, side)
+		if target == null:
+			continue
+		_fire_planet_defense(battery, side, target)
+		battery.ready_tick = st.tick + interval
+		battery.next_launcher = (int(battery.next_launcher) + 1) % battery.launchers.size()
+
+
+func _keep_wing_quantization_clear(wing: FleetState, start: Vector2) -> void:
+	# Quantization can put an otherwise traversable step exactly on a blocker test edge.
+	var rounded := BattleRules.quant_v(wing.pos)
+	if terrain.can_traverse(rounded, rounded):
+		return
+	for direction in [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
+		var candidate := BattleRules.quant_v(rounded + Vector2(direction) * 0.01)
+		if terrain.can_traverse(start, candidate):
+			wing.pos = candidate
+			return
+	wing.pos = start
+
+
+func _planet_defense_target(center: Vector2, side: int) -> FleetState:
+	var target: FleetState
+	var nearest := SectorMap.DEFENSE_RADIUS * SectorMap.DEFENSE_RADIUS
+	for fleet in st.fleets:
+		if fleet.side == side or fleet.dead or fleet.out != "" or fleet.max_hull <= 0 or st.tick < fleet.wait:
+			continue
+		var distance := center.distance_squared_to(fleet.pos)
+		if distance <= nearest and (target == null or distance < nearest or fleet.id < target.id):
+			target = fleet
+			nearest = distance
+	return target
+
+
+func _fire_planet_defense(battery: Dictionary, side: int, target: FleetState) -> void:
+	var index: int = battery.next_launcher
+	_fire_sector_installation(battery.site, index, side, battery.launchers[index],
+		target, PLANET_DEFENSE_DAMAGE)
+
+
+func _fire_sector_installation(site: String, index: int, side: int, origin: Vector2,
+		target: FleetState, damage: float) -> void:
+	# A fixed installation has a position and a side but never joins the fleet roster.
+	var source := FleetState.new()
+	source.id = -1
+	source.side = side
+	source.pos = origin
+	var band := salvo.band(source, origin.distance_to(target.pos))
+	var event_index := _events.size()
+	salvo._resolve({"src": source, "tgt": target, "cat": "line_fire", "hit": true,
+		"dmg": damage, "acc": BattleRules.BP, "band": band,
+		"wband": "resolution" if target.mstate == "retreat" else band,
+		"sector": salvo.sector(origin, target), "n": 1, "eid": st.new_event_id()})
+	var marker := {"origin": origin, "site": site, "satellite": index, "side": side}
+	if index < 0:
+		marker["elevation"] = -5.0
+	_events[event_index].value.merge(marker)
+
+
+func fingerprint() -> String:
+	var base := super.fingerprint()
+	if operation != null:
+		base += "|operation|" + operation.state_key()
+	if _planet_batteries.is_empty():
+		return base.sha256_text() if operation != null else base
+	var battery_state := PackedStringArray()
+	for battery in _planet_batteries:
+		battery_state.append("%s:%d:%d" % [battery.site, battery.ready_tick, battery.next_launcher])
+	return (base + "|defense|" + ",".join(battery_state)).sha256_text()
+
+
+func operation_snapshot() -> Dictionary:
+	return operation.snapshot() if operation != null else {}
+
+
+func set_facility_control(control: String, enabled: bool) -> bool:
+	if operation == null or not operation.can_set_facility_control(control):
+		return false
+	if operation.facility_controls[control] != enabled:
+		issue(command(0, [], "sector_facility_control", -1, Vector2.ZERO, {"control": control, "enabled": enabled}))
+	return true
+
+
+func operation_can_control(fleet_id: int) -> bool:
+	var fleet := st.by_id(fleet_id)
+	return operation.player_can_control(fleet) if operation != null else fleet != null and fleet.side == 0
+
+
+func _apply_human(order: Dictionary) -> void:
+	if operation == null:
+		super._apply_human(order)
+		return
+	var kind := str(order.kind)
+	if int(order.side) != 0 or st.over:
+		return
+	if kind == "sector_wu_choice":
+		var mode := str(order.get("args", {}).get("mode", ""))
+		if not operation.choose_wu(mode):
+			_reject(null, "unknown_command", 0)
+		return
+	if kind == "sector_facility_control":
+		var args: Variant = order.get("args", {})
+		if not args is Dictionary or not args.get("control") is String or not args.get("enabled") is bool \
+				or not order.get("ids", []).is_empty() or not operation.set_facility_control(args.control, args.enabled):
+			_reject(null, "unknown_command", 0)
+		return
+	if kind == "sector_site_attack":
+		_apply_site_attack(order)
+		return
+	# Operation authority applies to immediate and queued orders before the
+	# base command path has an opportunity to take over an AI squadron.
+	for id in order.get("ids", []):
+		var fleet := st.by_id(int(id))
+		if fleet != null and not operation.player_can_control(fleet):
+			_reject(null, "unknown_command", 0)
+			return
+	if kind == "delegate":
+		_reject(null, "unknown_command", 0)
+		return
+	var event_count := _events.size()
+	super._apply_human(order)
+	if kind in ["move", "attack", "stop", "retreat", "restore", "rally", "place", "charge"]:
+		for index in range(event_count, _events.size()):
+			if _events[index].kind == "rejected":
+				return
+		for fleet in _cmd_fleets(order):
+			operation.capture.clear_order(fleet.id)
+
+
+func _apply_site_attack(order: Dictionary) -> void:
+	var args: Variant = order.get("args", {})
+	var ids: Variant = order.get("ids", [])
+	if not args is Dictionary or not args.get("site") is String or not ids is Array:
+		_reject(null, "bad_target", 0)
+		return
+	var goals := operation.player_site_attack_goals(ids, args.site)
+	if goals.is_empty():
+		_reject(null, "bad_target", 0)
+		return
+	for id in goals:
+		var fleet := st.by_id(id)
+		var kind := "stop" if fleet.pos.is_equal_approx(goals[id]) else "move"
+		var event_count := _events.size()
+		super._apply_human(command(0, [id], kind, -1, goals[id]))
+		var rejected := false
+		for index in range(event_count, _events.size()):
+			if _events[index].kind == "rejected":
+				rejected = true
+				break
+		if not rejected:
+			operation.capture.set_player_order(id, fleet.side, args.site, operation_can_control)
+
 
 func _berths() -> Dictionary:
 	var positions := {}
@@ -134,6 +354,8 @@ func _arrived_at_waypoint(fleet: FleetState, radius: float) -> bool:
 	return true
 
 func _fleet_phase(timers: bool) -> void:
+	var wing: FleetState = st.by_id(operation.planet_fleet_id) if operation != null else null
+	var wing_start := wing.pos if wing != null else Vector2.ZERO
 	var group_speeds := {}
 	for fleet: FleetState in st.fleets:
 		if fleet.dead or not fleet.has_move or not fleet.out.is_empty() or _retreating(fleet):
@@ -157,6 +379,9 @@ func _fleet_phase(timers: bool) -> void:
 			fleet.move_to = destinations[id]
 		if not fleet.has_move:
 			_release_berth(id)
+	if wing != null and wing.pos != wing_start and terrain != null:
+		_keep_wing_quantization_clear(wing, wing_start)
+	_update_planet_batteries(timers)
 
 func _release_berth(id: int) -> void:
 	_waiting_for_berth.erase(id)
@@ -350,6 +575,11 @@ static func _sector_profile(profile: Dictionary) -> Dictionary:
 	var combat: Dictionary = result.combat
 	for formation: String in FORMATION_MOBILITY_BP:
 		combat.formations[formation].mobility_bp = FORMATION_MOBILITY_BP[formation]
+	if not result.get("sector_operation", {}).is_empty():
+		combat["sector_operation_reserves"] = true
+		if combat.has("victory"):
+			combat.victory.time_limit_s = maxi(1, int(result.sector_operation.get("deadline_s", 600)))
+		_set_operation_exit_points(result)
 	var movement_field: Dictionary = combat.get("terrain", {}).get("movement_field", {})
 	if not movement_field.is_empty():
 		movement_field["navigation"] = SectorMap.navigation_field()
@@ -383,9 +613,25 @@ static func _sector_profile(profile: Dictionary) -> Dictionary:
 				posture.min_dist = minf(float(posture.min_dist) * 0.20, AI_STANDOFF)
 	return result
 
+static func _set_operation_exit_points(profile: Dictionary) -> void:
+	var arena := SectorMap.new()
+	var bounds := Vector2(float(profile.rules.world_w), float(profile.rules.world_h))
+	var north_edge := SectorMap.MAP.position.y + 160.0
+	var west_edge := SectorMap.MAP.position.x + 180.0
+	var north := SectorMap.to_battle(Vector2(arena.vertical_axis(north_edge), north_edge), bounds)
+	var west := SectorMap.to_battle(Vector2(west_edge, arena.horizontal_axis(west_edge)), bounds)
+	arena.free()
+	var exits: Dictionary = profile.get("scenario", {}).get("escape_points", {})
+	for side in ["cao_cao", "liu_sun_alliance"]:
+		if exits.has(side):
+			var point := north if side == "cao_cao" else west
+			exits[side]["position"] = [point.x, point.y]
+
+
 func _spawn(definition: Dictionary, side: int) -> FleetState:
 	if salvo != null and not salvo is SectorSalvo:
-		salvo = SectorSalvo.new(self, salvo.C)
+		salvo = OperationSalvo.new(self, salvo.C) if salvo.C.get("sector_operation_reserves", false) \
+			else SectorSalvo.new(self, salvo.C)
 	var fleet := super._spawn(definition, side)
 	if definition.has("sector_heading"):
 		fleet.heading = float(definition.sector_heading)

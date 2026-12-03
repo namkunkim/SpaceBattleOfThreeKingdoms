@@ -85,11 +85,14 @@ func _think_side(sim: BattleSim, side: int) -> void:
 			sim.skills.ai_eval(f, view)   # 특기 조건 발동(Q91). 함대 ID 순 → 슬롯 순, 함대당 하나
 		_think_fleet(sim, f, side, foes, view, lvl, allies)
 
+func _use_automatic_chain_host() -> bool:
+	return true
+
 func _think_fleet(sim: BattleSim, f: FleetState, side: int, foes: Array[Dictionary], view: Dictionary, lvl: Dictionary, allies: Array[Vector2]) -> void:
 	var st := sim.st
 	if sim.morale and sim.morale.fleeing(f):
 		return   # 퇴각 중(강제·명령)이다. 탈출 지점까지 간다
-	if sim.chain and side == 0 and sim.chain.host_think(f, foes):
+	if sim.chain and side == 0 and _use_automatic_chain_host() and sim.chain.host_think(f, foes):
 		return   # 황개 화공대: 화공 일정(M9 chain_host_ai)
 	var F: Dictionary = A.factions.get(f.faction, A.factions.cao_cao)
 	var P: Dictionary = A.postures[posture_of(f)]

@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+RED_CLIFFS_PLANET_SEEDS { "SYS 05": 1, "SYS 02": 2, "SYS 03": 3 }
+RED_CLIFFS_PLANET_PASS all three inhabited planets appear across stable battle seeds
+RED_CLIFFS_PLANET_PASS same seed selects and fingerprints the same eligible planet
+RED_CLIFFS_PLANET_PASS product data provides the capture and mobilisation values
+RED_CLIFFS_PLANET_PASS the detached wing does not take a fortress assault slot
+RED_CLIFFS_PLANET_PASS wing can hold the orbit without sitting inside allied satellite range
+RED_CLIFFS_PLANET_PASS orbit control starts only after the defending satellite network reaches zero LIFE
+RED_CLIFFS_PLANET_PASS exclusive orbital control advances and fingerprints occupation
+RED_CLIFFS_PLANET_PASS a reachable active ally contests and pauses orbit progress
+RED_CLIFFS_PLANET_PASS the clock resets when the last eligible Wei fleet leaves
+RED_CLIFFS_PLANET_PASS a retreating wing is ineligible while an unassigned reserve replaces it
+RED_CLIFFS_PLANET_RULE_RESULT red_cliffs_planet_captured { "site": "SYS 05", "point": (1694.298, 1285.131), "radius": 3, "mobilize_s": 0.0, "progress_s": 30.0, "required_s": 30.0, "owner": 1, "life": 120, "wing_id": 16, "launched": true, "active": true, "contested": false, "defenders": 0 } wing=16 position=(1716.0, 1226.292) morale=9500
+RED_CLIFFS_PLANET_PASS orbit occupation wins through the ordinary battle settlement with the selected site

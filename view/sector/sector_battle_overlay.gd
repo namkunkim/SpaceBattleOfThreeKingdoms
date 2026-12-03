@@ -3,6 +3,11 @@ extends Node2D
 const Fire := preload("res://view/sector/sector_fire_effects.gd")
 const Marker := preload("res://view/sector/sector_fleet_marker.gd")
 const SectorMap := preload("res://view/sector/sector_map.gd")
+const CombatHex := preload("res://scripts/sector/sector_combat_hex.gd")
+const OperationRules := preload("res://scripts/sector/sector_operation_victory.gd")
+const Hex := BattleCommands.HexRules
+const RANGE_EDGE_NEIGHBORS := [Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0),
+	Vector2i(0, -1), Vector2i(1, -1), Vector2i(1, 0)]
 const WEAPON_STYLES := {
 	"intercept": ["레일건", Color("#ffce87")],
 	"line_fire": ["레이저", Color("#86e4ce")],
@@ -35,17 +40,38 @@ var fleet_marker := Marker.new()
 var events: Array[Dictionary] = []
 
 func add_salvo(event: Dictionary) -> void:
+	var value: Dictionary = event.value
 	var from = battle.by_id(event.sq)
 	var to = battle.by_id(event.other)
-	if from == null or to == null or from.contact == "lost" or to.contact == "lost":
+	var satellite_origin: Variant = value.get("origin")
+	var satellite: bool = int(event.sq) == -1 and value.has("site") \
+		and satellite_origin is Vector2 and satellite_origin.is_finite()
+	if satellite:
+		if not _satellite_target_visible(event.other):
+			return
+	elif from == null or to == null or from.contact == "lost" or to.contact == "lost":
 		return
-	events.append({
-		"source": event.sq, "target": event.other, "from": from.pos, "to": to.pos,
-		"cat": event.value.cat, "hit": bool(event.value.hit), "age": 0.0, "map_age": 0.0,
-		"seed": hash([event.tick, event.sq, event.other, event.value.cat]),
-		"n": maxi(1, roundi(float(event.value.get("n", 1)))),
-		"tint": Color("#a8e9ff") if from.side == 0 else Color("#ffc274"),
-	})
+	var side: int = int(value.side) if satellite else from.side
+	var salvo := {
+		"source": event.sq, "target": event.other,
+		"from": satellite_origin if satellite else from.pos, "to": to.pos,
+		"cat": value.cat, "hit": bool(value.hit), "age": 0.0, "map_age": 0.0,
+		"seed": hash([event.tick, event.sq, event.other, value.cat]),
+		"n": maxi(1, roundi(float(value.get("n", 1)))),
+		"tint": Color("#a8e9ff") if side == 0 else Color("#ffc274"),
+	}
+	if satellite:
+		salvo["satellite"] = value.satellite
+		salvo["site"] = value.site
+		salvo.seed = hash([event.tick, value.site, value.satellite, event.other])
+	events.append(salvo)
+
+
+func _satellite_target_visible(id: int) -> bool:
+	if id < 0:
+		return false
+	var target = battle.by_id(id)
+	return target != null and target.contact in ["", "confirmed"]
 
 func _process(delta: float) -> void:
 	var state: String = battle.G.get("state", "")
@@ -124,7 +150,17 @@ func _world_endpoint(id: int, slot, fallback: Vector2, bow: bool) -> Vector3:
 		return _renderer().bow_world(null, slot) if bow else slot.pos
 	return battle.w3(fleet.pos, 0.25)
 
+func _salvo_origin(event: Dictionary, slot, bow: bool) -> Vector3:
+	if event.has("satellite"):
+		var height := -SectorMap.FACILITY_CLEARANCE if int(event.satellite) < 0 else SectorMap.SYSTEM_ELEVATION
+		var elevation := height * SectorMap.model_scale(battle.field())
+		return battle.w3(event.from, elevation)
+	return _world_endpoint(event.source, slot, event.from, bow)
+
+
 func _shots_for(event: Dictionary) -> Array[Dictionary]:
+	if event.has("satellite") and not _satellite_target_visible(event.target):
+		return []
 	if not event.has("volley"):
 		event["volley"] = _build_volley(event)
 	var flight := _flight_time(event.cat)
@@ -134,7 +170,7 @@ func _shots_for(event: Dictionary) -> Array[Dictionary]:
 		var impact := phase >= flight
 		if phase < 0.0 or (impact and (not event.hit or phase >= flight + FLASH_TIME)):
 			continue
-		var origin := _world_endpoint(event.source, sample.source, event.from, true)
+		var origin := _salvo_origin(event, sample.source, true)
 		var destination := _world_endpoint(event.target, sample.target, event.to, false)
 		shots.append({
 			"origin": origin, "aim": destination, "weapon": _weapon(event.cat),
@@ -162,9 +198,9 @@ func _draw() -> void:
 	_range_labels.clear()
 	if battle.G.get("state") not in ["play", "pause", "end"]:
 		return
-	if battle.rig.overview and battle.rig.detail_blend <= 0.001:
-		_draw_navigation_blockers()
+	_draw_navigation_blockers()
 	if battle.rig.overview and battle.rig.detail_blend <= 0.001 and not battle.hud_hidden and not battle.placing:
+		_draw_operation_areas()
 		var selection: Array = battle.my_sel()
 		if selection.size() > 1:
 			_draw_group_ranges(selection)
@@ -175,6 +211,10 @@ func _draw() -> void:
 		if not fleet.dead and fleet.contact in ["", "confirmed"] and not battle.camera.is_position_behind(battle.w3(fleet.pos)):
 			_draw_fleet(fleet)
 	if not battle.hud_hidden:
+		if battle.has_method("sector_facility_context_at") and not battle.selected_facility.is_empty():
+			var position: Vector2 = battle.view3d.facility_screen_point(battle.selected_facility)
+			if position.is_finite():
+				draw_arc(position, 18.0, 0.0, TAU, 32, Color(UiTheme.GOLD_HI, 0.95), 2.0, true)
 		_draw_direction_preview()
 		if battle.drag.get("mode") == "box":
 			var box := Rect2(battle.drag.s, Vector2.ZERO).expand(battle.drag.c)
@@ -188,6 +228,46 @@ func _draw() -> void:
 	if _tactical_map_active() and not battle.hud_hidden:
 		_draw_compact_map_labels(_draw_hud_fleet_labels())
 		_draw_move_pulse()
+
+func _draw_operation_areas() -> void:
+	if battle.sim == null:
+		return
+	var operation: Dictionary = battle.sim.operation_snapshot()
+	if operation.is_empty():
+		return
+	var fortress_label := "요새 공방 3칸" if int(operation.fortress_hp) > 0 else "요새 점령 3칸"
+	var fortress_ink := Color("#e89272") if operation.occupation_active else Color("#e5b376")
+	if operation.fortress_screened:
+		fortress_label = "요새 엄호 중 · 3칸"
+		fortress_ink = Color("#a9d4ae")
+	_draw_operation_area(operation.fortress, OperationRules.SIEGE_CELLS, -PI * 0.5,
+		fortress_ink, fortress_label)
+	_draw_operation_area(operation.relay, OperationRules.RELAY_CELLS, PI * 0.5,
+		Color("#8fc6e5"), "중파 수리 3칸")
+	var outpost: Dictionary = operation.get("outpost", {})
+	if not outpost.is_empty():
+		var ink := Color("#90e6c2") if outpost.recon else Color("#80a9a9")
+		_draw_operation_area(outpost.point, outpost.radius, -PI * 0.5, ink,
+			"중계소 탐지·탄약 %d/1 · 2칸" % outpost.supply)
+	var planet: Dictionary = operation.get("planet", {})
+	if not planet.is_empty():
+		var ink := Color("#f59ca7") if planet.active else Color("#ffd997")
+		if planet.contested:
+			ink = Color("#a9d4ae")
+		var state := "경합" if planet.contested else ("점령" if planet.active else "방어")
+		_draw_operation_area(planet.point, planet.radius, PI * 0.5, ink,
+			"%s 거주 행성 · %s" % [planet.site, state])
+
+
+func _draw_operation_area(point: Vector2, cells: int, angle: float, ink: Color, text: String) -> void:
+	var anchor := _draw_operation_boundary(point, cells, angle, ink, 0.40)
+	var font: Font = fleet_marker.label_font
+	var label: Vector2 = battle.w2s(anchor)
+	label.x -= font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5
+	label.y += -8.0 if angle < 0.0 else 17.0
+	draw_string_outline(font, label, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color("#0b1020"))
+	draw_string(font, label, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
+
 
 func _draw_selected_ranges(fleet: BattleViewModel.FleetView) -> void:
 	var state: FleetState = battle.sim.st.by_id(fleet.id)
@@ -309,6 +389,36 @@ func _draw_range_label(world_point: Vector2, caption: String, ink: Color, primar
 	_range_labels.append({"anchors": PackedVector2Array([battle.w2s(world_point)]),
 		"text": caption, "ink": ink, "primary": primary})
 
+func _draw_operation_boundary(position: Vector2, reach: int, angle: float, ink: Color, opacity := 0.68) -> Vector2:
+	var scale := CombatHex.GRID_SCALE
+	var origin := CombatHex.cell(position)
+	var lines := PackedVector2Array()
+	var label := Hex.center(origin) * scale
+	var direction := Vector2.from_angle(angle)
+	var best := -INF
+	for q in range(-reach, reach + 1):
+		for r in range(-reach, reach + 1):
+			var offset := Vector2i(q, r)
+			if Hex.cell_distance(Vector2i.ZERO, offset) != reach:
+				continue
+			var cell := Hex.center(origin + offset) * scale
+			for side in 6:
+				if Hex.cell_distance(Vector2i.ZERO, offset + RANGE_EDGE_NEIGHBORS[side]) <= reach:
+					continue
+				var a := cell + Vector2.from_angle(PI / 6.0 + side * TAU / 6.0) * Hex.RADIUS * scale
+				var b := cell + Vector2.from_angle(PI / 6.0 + (side + 1) * TAU / 6.0) * Hex.RADIUS * scale
+				lines.append(battle.w2s(a))
+				lines.append(battle.w2s(b))
+				var midpoint := (a + b) * 0.5
+				var alignment := (midpoint - position).normalized().dot(direction)
+				if alignment > best:
+					best = alignment
+					label = midpoint
+	if not lines.is_empty():
+		draw_multiline(lines, Color(ink, opacity), 1.4, true)
+	return label
+
+
 func _draw_navigation_blockers() -> void:
 	var terrain: BattleTerrain = battle.sim.terrain
 	if terrain == null:
@@ -318,16 +428,22 @@ func _draw_navigation_blockers() -> void:
 	var hover_point := Vector2.INF
 	if not battle.hud_hidden and area.has_point(cursor) and not battle.sector_controls._over_hud(cursor):
 		hover_point = battle.s2w(cursor)
+	var flat := float(battle.rig.detail_blend) <= 0.001
+	if not flat and not hover_point.is_finite():
+		return
 	var over_blocker := false
 	for polygon in terrain.navigation_blockers():
-		var vertices := PackedVector2Array()
-		for point in polygon:
-			vertices.append(battle.w2s(point))
 		var hovered := hover_point.is_finite() and Geometry2D.is_point_in_polygon(hover_point, polygon)
 		over_blocker = over_blocker or hovered
-		draw_colored_polygon(vertices, Color(0.86, 0.30, 0.24, 0.34 if hovered else 0.23))
-		vertices.append(vertices[0])
-		draw_polyline(vertices, Color(1.0, 0.57, 0.42, 0.92 if hovered else 0.58), 1.4, true)
+		if flat:
+			var vertices := PackedVector2Array()
+			for point in polygon:
+				vertices.append(battle.w2s(point))
+			var fill := Color(SectorMap.BLOCKED_FILL, 0.34) if hovered else SectorMap.BLOCKED_FILL
+			var edge := Color(SectorMap.BLOCKED_EDGE, 0.92) if hovered else SectorMap.BLOCKED_EDGE
+			draw_colored_polygon(vertices, fill)
+			vertices.append(vertices[0])
+			draw_polyline(vertices, edge, 1.4, true)
 	if over_blocker:
 		var font: Font = fleet_marker.label_font
 		var label := "통행 금지"
@@ -358,10 +474,12 @@ func _draw_direction_preview() -> void:
 	draw_colored_polygon(PackedVector2Array([to, to - axis * 12.0 + axis.orthogonal() * 5.0, to - axis * 12.0 - axis.orthogonal() * 5.0]), ink)
 
 func _draw_map_volley(event: Dictionary) -> void:
+	if event.has("satellite") and not _satellite_target_visible(event.target):
+		return
 	var weapon := _weapon(event.cat)
 	var ink := _weapon_ink(weapon)
 	var opacity := 1.0 - smoothstep(0.25, 0.65, float(battle.rig.detail_blend))
-	var source: Vector2 = battle.camera.unproject_position(_world_endpoint(event.source, null, event.from, false))
+	var source: Vector2 = battle.camera.unproject_position(_salvo_origin(event, null, false))
 	var target: Vector2 = battle.camera.unproject_position(_world_endpoint(event.target, null, event.to, false))
 	var link := 1.0 - smoothstep(0.25, MAP_LINK_TIME, float(event.map_age))
 	if link > 0.0:

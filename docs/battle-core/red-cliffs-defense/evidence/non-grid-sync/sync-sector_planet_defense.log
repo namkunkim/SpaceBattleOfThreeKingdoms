@@ -1,0 +1,28 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PLANET_DEFENSE_PASS three protected planets with six launchers each
+PLANET_DEFENSE_PASS SYS 02 ignores allies and enemies outside the circle
+PLANET_DEFENSE_PASS SYS 02 fires once per cooldown and rotates through all six model positions
+PLANET_DEFENSE_PASS SYS 02 applies regular hull damage without adding a fleet
+PLANET_DEFENSE_PASS SYS 02 ignores allies and enemies outside the circle
+PLANET_DEFENSE_PASS SYS 02 fires once per cooldown and rotates through all six model positions
+PLANET_DEFENSE_PASS SYS 02 applies regular hull damage without adding a fleet
+PLANET_DEFENSE_PASS SYS 02 repeats the same shots and state fingerprint
+PLANET_DEFENSE_PASS SYS 03 ignores allies and enemies outside the circle
+PLANET_DEFENSE_PASS SYS 03 fires once per cooldown and rotates through all six model positions
+PLANET_DEFENSE_PASS SYS 03 applies regular hull damage without adding a fleet
+PLANET_DEFENSE_PASS SYS 03 ignores allies and enemies outside the circle
+PLANET_DEFENSE_PASS SYS 03 fires once per cooldown and rotates through all six model positions
+PLANET_DEFENSE_PASS SYS 03 applies regular hull damage without adding a fleet
+PLANET_DEFENSE_PASS SYS 03 repeats the same shots and state fingerprint
+PLANET_DEFENSE_PASS SYS 05 ignores allies and enemies outside the circle
+PLANET_DEFENSE_PASS SYS 05 fires once per cooldown and rotates through all six model positions
+PLANET_DEFENSE_PASS SYS 05 applies regular hull damage without adding a fleet
+PLANET_DEFENSE_PASS SYS 05 ignores allies and enemies outside the circle
+PLANET_DEFENSE_PASS SYS 05 fires once per cooldown and rotates through all six model positions
+PLANET_DEFENSE_PASS SYS 05 applies regular hull damage without adding a fleet
+PLANET_DEFENSE_PASS SYS 05 repeats the same shots and state fingerprint
+PLANET_DEFENSE_PASS reinforcements are protected until their entry tick
+PLANET_DEFENSE_PASS reinforcements can be hit after their entry tick
+PLANET_DEFENSE_PASS satellite kills use normal loss accounting and destruction events
+PLANET_DEFENSE_PASS a flagship killed by a defense satellite triggers the normal result
