@@ -34,6 +34,7 @@ func _process(delta: float) -> void:
 		_close()
 		return
 	var now := src.order_snapshot()
+	_remove_unavailable_orders(now)
 	var charged := false
 	for f in deck.battle.fleets:
 		if f.side == 0 and f.charge_t > 9.5:
@@ -78,7 +79,15 @@ func _describe(prev: Dictionary, now: Dictionary) -> String:
 		return "%s · 이동 명령" % who
 	return "%s · 명령 변경" % who
 
+func _remove_unavailable_orders(now: Dictionary) -> void:
+	for id in _undo.keys():
+		if not now.has(id):
+			_undo.erase(id)
+	if _undo.is_empty() and _left > 0.0:
+		_close()
+
 func undo() -> void:
+	_remove_unavailable_orders(src.order_snapshot())
 	if _undo.is_empty():
 		return
 	src.restore_orders(_undo)

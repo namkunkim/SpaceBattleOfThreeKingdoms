@@ -188,8 +188,9 @@ class BriefScreen extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.015, 0.03, 0.78))
 	func _draw_panel(c: Control) -> void:
 		var b: Node = deck.battle
+		var operation: Dictionary = b.operation_briefing() if b.has_method("operation_briefing") else {}
 		UiDraw.text(c, Vector2(36, 48), "손 유 연 합 함 대 · 작 전 브 리 핑", "eyebrow", 11, UiTheme.GOLD)
-		UiDraw.text(c, Vector2(36, 92), "적벽 전투", "serif_bold", 34, UiTheme.INK)
+		UiDraw.text(c, Vector2(36, 92), operation.get("title", "적벽 전투"), "serif_bold", 34, UiTheme.INK)
 		UiDraw.seal(c, Rect2(c.size.x - 132, 38, 44, 44), 0)
 		UiDraw.text(c, Vector2(c.size.x - 78, 67), "對", "serif", 14, UiTheme.INK_3, HORIZONTAL_ALIGNMENT_CENTER, 0.0)
 		UiDraw.seal(c, Rect2(c.size.x - 68, 38, 44, 44), 1)
@@ -198,7 +199,11 @@ class BriefScreen extends Control:
 		var x := 36.0
 		var y := 150.0
 		UiDraw.text(c, Vector2(x, y), "작 전 개 요", "eyebrow", 11, UiTheme.GOLD)
-		var body := ["연합 총지휘 유비. 조조군 7개 분함대가 적벽으로 건너오고 있습니다.", "교전 중 적 증원이 측면에서 나타날 수 있습니다.", "기함을 지키면서 적 함대를 모두 격파하십시오."]
+		var body: Array = operation.get("overview", [
+			"연합 총지휘 유비. 조조군 7개 분함대가 적벽으로 건너오고 있습니다.",
+			"교전 중 적 증원이 측면에서 나타날 수 있습니다.",
+			"기함을 지키면서 적 함대를 모두 격파하십시오.",
+		])
 		y += 30.0
 		for line in body:
 			UiDraw.text(c, Vector2(x, y), line, "regular", 14, UiTheme.INK_2)
@@ -220,7 +225,12 @@ class BriefScreen extends Control:
 			UiDraw.text(c, Vector2(x + 40, y - 2), r[1], "regular", 13, UiTheme.INK_2)
 		y += 44.0
 		UiDraw.text(c, Vector2(x, y), "조 작", "eyebrow", 11, UiTheme.GOLD)
-		var ctl := ["마우스  클릭 선택 · 드래그 범위 선택 · 빈 곳 클릭 이동 · 적 클릭 공격", "            우클릭 드래그·방향키 화면 이동 · 휠 확대 · Space 일시정지", "터치      탭 선택 · 함대에서 끌어 놓기 = 이동/공격 · 되돌리면 취소", "            빈 곳 끌기 화면 이동 · 두 손가락 확대 · 길게 눌러 추가 선택"]
+		var ctl: Array = operation.get("controls", [
+			"마우스  클릭 선택 · 드래그 범위 선택 · 빈 곳 클릭 이동 · 적 클릭 공격",
+			"            우클릭 드래그·방향키 화면 이동 · 휠 확대 · Space 일시정지",
+			"터치      탭 선택 · 함대에서 끌어 놓기 = 이동/공격 · 되돌리면 취소",
+			"            빈 곳 끌기 화면 이동 · 두 손가락 확대 · 길게 눌러 추가 선택",
+		])
 		for line in ctl:
 			y += 24.0
 			UiDraw.text(c, Vector2(x, y), line, "regular", 13, UiTheme.INK_3)
@@ -228,7 +238,7 @@ class BriefScreen extends Control:
 		_roster(c, Vector2(600, 150), "아 군 편 성", b.ALLY_DEF, 0)
 		_roster(c, Vector2(890, 150), "적 정 보", b.FOE_DEF, 1)
 		UiDraw.icon(c, "warn", Rect2(890, 576, 18, 18), UiTheme.WARN, 1.5)
-		UiDraw.text(c, Vector2(914, 590), "측면 증원 가능성", "medium", 12, UiTheme.WARN)
+		UiDraw.text(c, Vector2(914, 590), operation.get("enemy_warning", "측면 증원 가능성"), "medium", 12, UiTheme.WARN)
 		if b.load_error != "":
 			UiDraw.text(c, Vector2(36, 620), "⚠ " + b.load_error, "medium", 13, UiTheme.FOE)
 	func _roster(c: Control, o: Vector2, title: String, defs: Array, side: int) -> void:
@@ -563,6 +573,8 @@ class ResultScreen extends Control:
 	var t := 0.0
 	var title_btn: Button
 	var return_notice: Label
+	var recording_button: Button
+	var stop_recording := Callable()
 	func _init(d: Control, notice: Label) -> void:
 		deck = d
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -571,8 +583,8 @@ class ResultScreen extends Control:
 		hb.add_theme_constant_override("separation", 14)
 		add_child(hb)
 		hb.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-		hb.offset_left = -230
-		hb.offset_right = 230
+		hb.offset_left = -300
+		hb.offset_right = 300
 		hb.offset_top = -110
 		hb.offset_bottom = -56
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -587,6 +599,12 @@ class ResultScreen extends Control:
 		again.custom_minimum_size = Vector2(240, 54)
 		again.pressed.connect(func(): deck.restart())
 		hb.add_child(again)
+		recording_button = Button.new()
+		recording_button.name = "ResultRecordingStop"
+		recording_button.custom_minimum_size = Vector2(160, 54)
+		recording_button.pressed.connect(finish_recording)
+		recording_button.hide()
+		hb.add_child(recording_button)
 		return_notice = notice
 		return_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		add_child(return_notice)
@@ -595,6 +613,13 @@ class ResultScreen extends Control:
 		return_notice.offset_right = 230
 		return_notice.offset_top = -48
 		return_notice.offset_bottom = -8
+	func finish_recording() -> void:
+		if stop_recording.is_valid():
+			stop_recording.call()
+	func set_recording_status(text: String, can_stop: bool) -> void:
+		recording_button.text = text
+		recording_button.disabled = not can_stop
+		recording_button.visible = not text.is_empty()
 	func _process(delta: float) -> void:
 		delta = UiDraw.real_dt(delta)
 		t += delta

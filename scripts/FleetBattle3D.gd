@@ -663,9 +663,12 @@ func _pump() -> void:
 # 이동 명령 완료 알림(M10, 표시 전용): 이동 명령이 사라졌을 때 목적지 근처면 "○○ 함대 이동 완료"를 교신 기록에 남긴다.
 var _had_move := {}
 var _last_dest := {}
+func _can_note_arrival(_fleet_id: int) -> bool:
+	return true
+
 func _note_arrivals() -> void:
 	for f in fleets:
-		if f.side != 0 or f.dead:
+		if f.side != 0 or f.dead or not _can_note_arrival(f.id):
 			continue
 		var was: bool = _had_move.get(f.id, false)
 		_had_move[f.id] = f.has_move

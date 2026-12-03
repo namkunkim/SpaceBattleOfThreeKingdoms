@@ -92,6 +92,7 @@ var toast_good := false   # 알림(특기 발동)이면 경고 아이콘 없이 
 var toast_tween: Tween
 var log_items: Array = []
 var _redraw_acc := 0.0
+var _fleet_provisions: Dictionary = {}
 
 func setup(b: Node, s: BattleSource, r: FleetRenderer) -> void:
 	battle = b
@@ -250,6 +251,9 @@ func show_screen(name: String) -> void:
 	var in_battle := name == "" or name == "pause" or name == "settings_pause" or name == "result"
 	hud.visible = in_battle and name != "result"
 	overlay.visible = in_battle and name != "result"
+	# The defense scenario displays its own operation objectives.
+	var sim: BattleSim = battle.sim
+	objectives.visible = sim == null or not sim.has_method("operation_snapshot") or sim.operation_snapshot().is_empty()
 
 # 출격 준비: 서막을 아직 안 봤으면 서막(첫 회만), 아니면 브리핑(NARRATIVE-RED-CLIFFS §11.1).
 # 진입 흐름이 바뀌어도 "첫 진입 때 한 번, 전투 브리핑 전"은 이 함수 하나로 지킨다.
@@ -283,6 +287,9 @@ func restart() -> void:
 		return
 	if battle.org_blocked():   # _start도 막지만 로그·화면을 건드리기 전에 본다
 		return
+	var result: Control = screens["result"]
+	result.finish_recording()
+	result.set_recording_status("", false)
 	_clear_log()
 	battle._start()
 	show_screen("")
@@ -318,6 +325,18 @@ func open_pause() -> void:
 	if battle.G.state == "play":
 		battle._toggle_menu()
 
+func fleet_provision(fleet_id: int, side: int) -> Dictionary:
+	if side != 0:
+		return {}
+	var provision: Dictionary = _fleet_provisions.get(fleet_id, {})
+	return provision if float(provision.get("max", 0.0)) > 0.0 else {}
+
+
+func _refresh_fleet_provisions() -> void:
+	var sim: BattleSim = battle.sim
+	_fleet_provisions = sim.operation_snapshot().get("fleet_provisions", {}) 		if sim != null and sim.has_method("operation_snapshot") else {}
+
+
 func _process(delta: float) -> void:
 	delta = UiDraw.real_dt(delta)
 	t += delta
@@ -326,7 +345,8 @@ func _process(delta: float) -> void:
 	_confirm_tick(delta)
 	cut_cool = maxf(0.0, cut_cool - delta)
 	var st: String = battle.G.get("state", "")
-	if st == "pause" and screen == "":
+	var choosing := battle.has_method("operation_choice_visible") and bool(battle.operation_choice_visible())
+	if st == "pause" and screen == "" and not choosing:
 		show_screen("pause")
 	elif st == "play" and (screen == "pause" or screen == "settings_pause"):
 		guard.clear()
@@ -339,6 +359,7 @@ func _process(delta: float) -> void:
 		_redraw_acc += delta
 		if _redraw_acc >= 0.1:
 			_redraw_acc = 0.0
+			_refresh_fleet_provisions()
 			_refresh_cmds()
 			_refresh_skills()
 			_refresh_group_btns()
@@ -644,6 +665,10 @@ func _cutin(name: String, sub: String, portrait: int, side: int, line: String) -
 	cut_tween.chain().tween_property(cut, "modulate:a", 0.0, 0.5)
 
 func _on_event(kind: String, text: String, fleet_id: int) -> void:
+	if kind == "operation_alert":
+		add_log_entry("sys", text, fleet_id)
+		sound.play("alert")
+		return
 	if kind == "toast":
 		show_toast(text)
 		sound.play("denied")   # POC 알림 띠는 거의 다 "할 수 없음" 안내다
@@ -770,6 +795,12 @@ func _info_single(c: Control, f) -> void:
 	else:
 		UiDraw.text(c, Vector2(c.size.x - 18, 61), "%d" % ceili(f.ships), "bold", 15, UiTheme.INK, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
 		UiDraw.text(c, Vector2(c.size.x - 52, 61), "/ %d척" % int(f.max_ships), "regular", 11, UiTheme.INK_3, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
+	var provision := fleet_provision(f.id, f.side)
+	if not provision.is_empty():
+		UiDraw.text(c, Vector2(bar.position.x, 77), "물자", "medium", 11, UiTheme.CP)
+		W.draw_provision_bar(c, Rect2(bar.position.x + 30, 69, bar.size.x - 30, 7), provision)
+		var quantity := "%.1f / %.1f" % [provision.value, provision.max]
+		UiDraw.text(c, Vector2(c.size.x - 18, 77), quantity, "regular", 11, UiTheme.INK_2, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
 	if not info_open:
 		return
 	# 함종 구성: 화면 숫자는 코어 카운터만(리뷰 C-1). 카운터가 없으면(POC) 보이는 함종 이름만 숫자 없이 쓴다.

@@ -179,17 +179,19 @@ func build(host: Node, ui_control: Control, viewport_size: Vector2, radar_contro
 		cmd_btns[c.id] = cb
 
 	# ---- 오버레이 ----
-	brief_ov = _overlay(
-		"손유 연합함대 · 작전 브리핑",
-		"적벽 전투",
+	var operation: Dictionary = b.operation_briefing() if b.has_method("operation_briefing") else {}
+	var brief_body: String = (
 		"연합 총지휘 유비. 조조군 7개 분함대가 적벽으로 건너오고 있습니다. 교전 중 적 증원이 측면에서 나타날 가능성이 있습니다. 기함을 지키면서 적 함대를 모두 격파하십시오.\n\n"
 		+ "• 측면·배후 공격: 적의 옆구리를 치면 화력 +30%, 뒤를 잡으면 +60%.\n"
 		+ "• 지휘 범위: 기함 주위 원 밖의 함대는 화력이 25% 떨어집니다.\n"
 		+ "• 커맨드 포인트: 상단 게이지로 미사일, 함재기, 돌격 명령을 쓸 수 있습니다.\n\n"
 		+ "선택: 함대 클릭 · 드래그 범위 선택 · 그룹 I–IV (Ctrl+숫자로 지정)\n"
 		+ "명령: 빈 곳 클릭/우클릭 = 이동 · 적 함대 클릭 = 공격 · Esc = 선택 해제\n"
-		+ "화면: 우클릭 드래그 또는 방향키 = 이동 · 휠 = 확대 · 레이더 클릭 = 점프 · Space = 일시정지",
-		[["출격", b._start]])
+		+ "화면: 우클릭 드래그 또는 방향키 = 이동 · 휠 = 확대 · 레이더 클릭 = 점프 · Space = 일시정지")
+	if not operation.is_empty():
+		brief_body = "\n".join(operation.overview) + "\n" + operation.enemy_warning + "\n\n" + "\n".join(operation.controls)
+	brief_ov = _overlay("손유 연합함대 · 작전 브리핑", operation.get("title", "적벽 전투"),
+		brief_body, [["출격", b._start]])
 	menu_ov = _overlay("SYSTEM", "일시정지",
 		"S 정지 · D 방어진형 · M 미사일 · F 함재기\nC 돌격 · R 기함으로 집결 · G 후퇴 · A 전 함대 선택\n그룹 탭을 길게 누르면 현재 선택을 그 탭에 저장합니다.",
 		[["계속", b._close_menu], ["처음부터", b._restart], ["종료", b._quit]])

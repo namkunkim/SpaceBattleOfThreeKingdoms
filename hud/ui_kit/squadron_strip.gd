@@ -63,6 +63,17 @@ func _process(delta: float) -> void:
 func _gui_input(e: InputEvent) -> void:
 	if src.state() != "play":
 		return
+	if (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT
+			and battle.has_method("sector_open_fleet_context")):
+		var index := _cell_at(e.position)
+		if e.pressed and index >= 0:
+			var fleet = fleets()[index]
+			var selected_for_context := (not battle.has_method("sector_context_fleet_selected")
+				or bool(battle.sector_context_fleet_selected(fleet)))
+			if not fleet.dead and selected_for_context:
+				battle.sector_open_fleet_context(fleet, get_global_transform() * e.position)
+		accept_event()
+		return
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:
 			_press_i = _cell_at(e.position)
@@ -86,6 +97,9 @@ func _begin_drag() -> void:
 		_press_i = -1
 		return
 	_dragging = true
+	var t: TouchController = deck.overlay.touch
+	t.origin_fleet = f
+	t.mode = "order"
 	if not battle.selected.has(f):
 		battle.selected.clear()
 		battle.selected.append(f)
@@ -95,9 +109,6 @@ func _begin_drag() -> void:
 # 끌기 미리보기는 터치 조작기의 명령 미리보기를 그대로 쓴다(전술 오버레이가 그린다).
 func _drag_to(gp: Vector2) -> void:
 	var t: TouchController = deck.overlay.touch
-	var f = fleets()[_press_i]
-	t.origin_fleet = f
-	t.mode = "order"
 	t._update_order(gp)
 	# 띠 위로 되돌리면 취소
 	if get_global_rect().has_point(gp):
@@ -112,7 +123,9 @@ func _release(p: Vector2) -> void:
 	if _dragging:
 		_dragging = false
 		var t: TouchController = deck.overlay.touch
-		t._finish_order(get_global_transform() * p)
+		var destination := get_global_transform() * p
+		_drag_to(destination)
+		t._finish_order(destination)
 		t.mode = ""
 		t.origin_fleet = null
 		return
@@ -126,6 +139,8 @@ func _release(p: Vector2) -> void:
 		if k >= 0 and k < bs.size() and k < 2:
 			battle.select_group(bs[k])
 			return
+	if battle.has_method("sector_set_context_fleet"):
+		battle.sector_set_context_fleet(f)
 	# 다중 모드: 탭 = 추가/해제
 	if battle.multi:
 		SelectionSet.toggle(battle.selected, f)
@@ -162,21 +177,28 @@ func _draw() -> void:
 			draw_rect(r, Color(1, 1, 1, 0.08))
 		# 소유 글리프(촉 사각·위 마름모·오 원)와 이름, 연속 막대. 초상은 선택 패널에만 둔다.
 		UiDraw.faction_glyph(self, r.position + Vector2(r.size.x * 0.5, 22), 8.0, fk, fc)
-		UiDraw.text(self, Vector2(r.position.x, r.end.y - 14), f.fname, "medium", 11, UiTheme.GOLD_HI if sel else UiTheme.INK_2, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		var provision: Dictionary = deck.fleet_provision(f.id, f.side)
+		var has_provisions := not provision.is_empty()
+		var name_y := r.end.y - (17.0 if has_provisions else 14.0)
+		UiDraw.text(self, Vector2(r.position.x, name_y), f.fname, "medium", 11, UiTheme.GOLD_HI if sel else UiTheme.INK_2, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		var frac: float = f.ships / f.max_ships
-		draw_rect(Rect2(r.position.x + 4, r.end.y - 9, r.size.x - 8, 4), UiTheme.SLOT)
-		draw_rect(Rect2(r.position.x + 4, r.end.y - 9, (r.size.x - 8) * frac, 4), UiTheme.LIFE if frac > 0.35 else UiTheme.WARN)
+		var hull := Rect2(r.position.x + 4, r.end.y - (14.0 if has_provisions else 9.0), r.size.x - 8, 4)
+		draw_rect(hull, UiTheme.SLOT)
+		draw_rect(Rect2(hull.position, Vector2(hull.size.x * frac, hull.size.y)), UiTheme.LIFE if frac > 0.35 else UiTheme.WARN)
+		if has_provisions:
+			UiDraw.text(self, r.position + Vector2(4, 61), "물자", "medium", 9, UiTheme.CP)
+			DeckWidgets.draw_provision_bar(self, Rect2(r.position + Vector2(24, 56), Vector2(r.size.x - 28, 5)), provision)
 		# 상태: 교전 중(빨강 점), 이동 중(화살), 기함(旗)
 		if f.fire_t and not f.fire_t.dead:
 			draw_circle(r.position + Vector2(r.size.x - 8, 8), 3.5, UiTheme.FOE)
 		elif f.has_move or f.target:
 			UiDraw.icon(self, "charge", Rect2(r.position + Vector2(r.size.x - 15, 3), Vector2(11, 11)), UiTheme.GOLD_HI, 1.2)
 		if f.is_flag:
-			UiDraw.text(self, r.position + Vector2(r.size.x - 15, 36), "旗", "serif_bold", 11, UiTheme.GOLD_HI, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
+			UiDraw.text(self, r.position + Vector2(r.size.x - 15, 34 if has_provisions else 36), "旗", "serif_bold", 11, UiTheme.GOLD_HI, HORIZONTAL_ALIGNMENT_LEFT, -1, 3)
 		# 지휘 상태(리뷰 V-8): ● 직접 / ○ 위임. 세력은 글리프가 맡는다.
 		var cm := src.command_mode(f.id)
 		if cm != "":
-			var dp := r.position + Vector2(9, 38)
+			var dp := r.position + Vector2(9, 34 if has_provisions else 38)
 			draw_circle(dp, 4.0, Color(0.02, 0.03, 0.05, 0.9))
 			if cm == "direct":
 				draw_circle(dp, 2.8, UiTheme.ALLY)

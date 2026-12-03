@@ -114,8 +114,11 @@ func toggle_sector_hex() -> void:
 	sector_hex_enabled = not sector_hex_enabled
 	_update_sector_hex_mode()
 
+func _sector_hex_combat_enabled() -> bool:
+	return sector_hex_active()
+
 func _update_sector_hex_mode() -> void:
-	var enabled := sector_hex_active()
+	var enabled := _sector_hex_combat_enabled()
 	if sim.sector_hex_ranges != enabled:
 		sim.set_sector_hex_ranges(enabled)
 		_sync()
@@ -189,6 +192,10 @@ func order_face(radians: float) -> void:
 			sector_groups[number].heading = fleet.face_to
 			return
 
+func can_command_sector_fleet(_fleet_id: int) -> bool:
+	return true
+
+
 func sector_select_at(point: Vector2, additive: bool) -> void:
 	sector_controls.close_context()
 	var hits := _map_fleets_at(point)
@@ -201,18 +208,18 @@ func sector_right_click(point: Vector2) -> void:
 	sector_controls.close_context()
 	var hits := _map_fleets_at(point)
 	if rig.overview and hits.size() > 1:
-		sector_controls.show_fleet_choices(hits, point, _open_sector_context)
+		sector_controls.show_fleet_choices(hits, point, sector_open_fleet_context.bind(point))
 	elif hits.is_empty():
 		order_move(s2w(point))
 	else:
-		_open_sector_context(hits.front())
+		sector_open_fleet_context(hits.front(), point)
 
-func _open_sector_context(fleet: BattleViewModel.FleetView) -> void:
+func sector_open_fleet_context(fleet: BattleViewModel.FleetView, point: Vector2) -> void:
 	if not selected.has(fleet):
 		_select_sector_fleet(fleet, false)
 	else:
 		refresh_panel()
-	sector_controls.open_context(fleet)
+	sector_controls.open_context(fleet, point)
 
 func _select_sector_fleet(fleet: Variant, additive: bool) -> void:
 	if fleet != null and fleet.side == 1:

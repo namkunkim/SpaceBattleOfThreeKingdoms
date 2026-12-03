@@ -28,7 +28,12 @@ func toggle() -> void:
 		State.IDLE:
 			_start()
 		State.RECORDING:
-			_stop()
+			stop()
+
+
+func stop() -> void:
+	if state == State.RECORDING:
+		_stop()
 
 
 func open_directory() -> void:

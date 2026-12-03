@@ -3,6 +3,14 @@ extends RefCounted
 
 # 명령 데크에서 쓰는 작은 부품들.
 
+static func draw_provision_bar(canvas: CanvasItem, area: Rect2, provision: Dictionary) -> void:
+	var fraction := clampf(float(provision.value) / float(provision.max), 0.0, 1.0)
+	canvas.draw_rect(area, UiTheme.SLOT)
+	if fraction > 0.0:
+		var fill := Rect2(area.position, Vector2(area.size.x * fraction, area.size.y))
+		canvas.draw_rect(fill, UiTheme.WARN if fraction <= 0.25 else UiTheme.CP)
+
+
 # 그리기 콜백으로 그리는 패널. mouse_filter STOP으로 전장 클릭을 막는다.
 class DrawPanel extends Control:
 	var painter: Callable

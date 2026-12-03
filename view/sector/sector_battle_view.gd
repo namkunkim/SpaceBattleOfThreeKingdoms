@@ -2,11 +2,15 @@ extends BattleView3D
 
 const SectorMap := preload("res://view/sector/sector_map.gd")
 const Terrain := preload("res://view/sector/sector_transit_terrain.gd")
+const Landmarks := preload("res://view/sector/sector_landmarks.gd")
+const PLANET_FRAME_SPAN := 160.0
 
 var map: SectorMap
 var map_parent: CanvasItem
 var terrain: Node3D
 var mapped_extent := Vector2.ZERO
+var navigation_blockers: MeshInstance3D
+var planet_marker: Label3D
 
 func setup(h: Node3D, camera_rig: CameraRig) -> void:
 	host = h
@@ -31,8 +35,10 @@ func _build_sector_environment() -> void:
 	rig.attach(host, rig.vsize)
 
 func build_backdrop(_terrain_field := {}) -> void:
+	_build_navigation_blockers(host.sim.terrain)
 	if is_instance_valid(map):
 		if mapped_extent.is_equal_approx(rig.limit):
+			_update_planet_marker()
 			return
 		map.hide()
 		map.queue_free()
@@ -46,6 +52,11 @@ func build_backdrop(_terrain_field := {}) -> void:
 	else:
 		host.add_child(map)
 	map.show_behind_parent = true
+	var operation: Dictionary = host.sim.operation_snapshot()
+	if not operation.is_empty():
+		for system in map.systems:
+			if system.has("defense"):
+				system.defense.side = 0
 
 	terrain = Terrain.new()
 	terrain.name = "SectorTerrain"
@@ -56,18 +67,194 @@ func build_backdrop(_terrain_field := {}) -> void:
 	terrain.build_background_stars()
 	terrain.build_gas(map, SectorMap.MAP)
 	terrain.build_rocks(map)
+	var landmarks := Landmarks.new()
+	landmarks.name = "Landmarks"
+	terrain.add_child(landmarks)
+	landmarks.build(map)
+	planet_marker = null
+	_update_planet_marker()
 	var volume := terrain.get_node("SectorGasVolume") as MeshInstance3D
 	volume.material_override.set_shader_parameter("world_offset", terrain.position)
 	volume.material_override.set_shader_parameter("world_scale", terrain.scale)
 	terrain.visible = rig.detail_blend > 0.001
+
+func _update_planet_marker() -> void:
+	if not is_instance_valid(terrain) or host.sim == null:
+		return
+	var planet: Dictionary = host.sim.operation_snapshot().get("planet", {})
+	if planet.is_empty():
+		if is_instance_valid(planet_marker):
+			planet_marker.hide()
+		return
+	if not is_instance_valid(planet_marker):
+		planet_marker = Label3D.new()
+		planet_marker.name = "PlanetObjective"
+		planet_marker.font = SectorMap.LANDMARK_FONT
+		planet_marker.font_size = 40
+		planet_marker.pixel_size = 0.13
+		planet_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		planet_marker.no_depth_test = true
+		terrain.add_child(planet_marker)
+	var local := SectorMap.from_battle(planet.point, rig.limit)
+	planet_marker.position = Vector3(local.x, SectorMap.SYSTEM_ELEVATION + 32.0, local.y)
+	var state := "경합" if planet.contested else ("위군 점령" if planet.active else "방어")
+	var label := "%s 거주 행성 · %s" % [planet.site, state]
+	if planet.active:
+		label += " %d/%d초" % [floori(float(planet.progress_s)), int(planet.required_s)]
+	if planet_marker.text != label:
+		planet_marker.text = label
+		planet_marker.modulate = Color("#a9d4ae") if planet.contested else (
+			Color("#f59ca7") if planet.active else Color("#ffd997"))
+	planet_marker.show()
+
+func _habitable_body(site: String) -> MeshInstance3D:
+	var path := NodePath("Landmarks/%s/Planet%d" % [site, SectorMap.HABITABLE_PLANET + 1])
+	return terrain.get_node_or_null(path) as MeshInstance3D
+
+
+func focus_planet(site: String) -> bool:
+	if not is_instance_valid(terrain):
+		return false
+	var body := _habitable_body(site)
+	if body == null:
+		return false
+	var subject := body.global_position
+	var objective: Dictionary = host.sim.operation_snapshot().get("planet", {})
+	if is_instance_valid(planet_marker) and objective.get("site", "") == site:
+		subject = subject.lerp(planet_marker.global_position, 0.4)
+	rig.focus_world_subject(subject, PLANET_FRAME_SPAN)
+	return true
+
+
+func facility_screen_point(site: String) -> Vector2:
+	if not is_instance_valid(terrain) or not is_instance_valid(map):
+		return Vector2.INF
+	var landmark := terrain.get_node_or_null(NodePath("Landmarks/" + site)) as Node3D
+	if landmark == null:
+		return Vector2.INF
+	if site.begins_with("SYS "):
+		var body := _habitable_body(site)
+		if body == null:
+			return Vector2.INF
+		if rig.overview:
+			var local := landmark.position + body.position
+			return _map_screen_point(Vector2(local.x, local.z))
+		return _project_site(body.global_position)
+	if rig.overview:
+		return _map_screen_point(Vector2(landmark.position.x, landmark.position.z))
+	var bounds: AABB = landmark.get_meta("pick_bounds", AABB())
+	return _project_site(landmark.to_global(bounds.get_center()))
+
+
+func _map_screen_point(position: Vector2) -> Vector2:
+	return (position - map.center) * map.view_scale + map.get_viewport_rect().size * 0.5
+
+
+func _project_site(position: Vector3) -> Vector2:
+	return Vector2.INF if rig.camera.is_position_behind(position) else rig.camera.unproject_position(position)
+
+
+func operation_site_at(screen_point: Vector2) -> String:
+	var facility := facility_at(screen_point)
+	if not facility.is_empty():
+		return facility
+	for site in SectorMap.RELOCATED_SYSTEMS:
+		var center := facility_screen_point(site)
+		if center.distance_squared_to(screen_point) <= 18.0 * 18.0:
+			return site
+	return ""
+
+
+func facility_at(screen_point: Vector2) -> String:
+	if not is_instance_valid(terrain) or not is_instance_valid(map):
+		return ""
+	var picked := ""
+	var closest := INF
+	var origin := rig.camera.project_ray_origin(screen_point)
+	var direction := rig.camera.project_ray_normal(screen_point)
+	for facility in SectorMap.FACILITIES:
+		var center := facility_screen_point(facility.id)
+		var distance := center.distance_squared_to(screen_point)
+		if distance >= closest:
+			continue
+		var radius := maxf(14.0, float(facility.radius) * map.zoom)
+		var matches := distance <= radius * radius
+		if rig.overview:
+			matches = matches or map.facility_label_rect(facility).has_point(screen_point)
+		if not rig.overview and center.is_finite():
+			var anchor := terrain.get_node(NodePath("Landmarks/" + facility.id)) as Node3D
+			var local := anchor.global_transform.affine_inverse()
+			var bounds: AABB = anchor.get_meta("pick_bounds", AABB())
+			matches = matches or bounds.intersects_ray(local * origin, local.basis * direction) != null
+		if matches:
+			closest = distance
+			picked = facility.id
+	return picked
+
+
+func focus_facility(site: String) -> bool:
+	if not is_instance_valid(terrain):
+		return false
+	var anchor := terrain.get_node_or_null(NodePath("Landmarks/" + site)) as Node3D
+	if anchor == null:
+		return false
+	var subject := anchor.global_position + Vector3.DOWN * 5.0 * SectorMap.model_scale(rig.limit)
+	rig.focus_world_subject(subject, 115.0)
+	return true
+
+
+func _build_navigation_blockers(navigation: BattleTerrain) -> void:
+	if not is_instance_valid(navigation_blockers):
+		navigation_blockers = MeshInstance3D.new()
+		navigation_blockers.name = "SectorNavigationBlockers"
+		navigation_blockers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		host.add_child(navigation_blockers)
+	navigation_blockers.hide()
+	var fill := PackedVector3Array()
+	var edges := PackedVector3Array()
+	if navigation != null:
+		for polygon in navigation.navigation_blockers():
+			# The flight plane is shared with 2D map projection and movement picking.
+			for index in Geometry2D.triangulate_polygon(polygon):
+				fill.append(rig.w3(polygon[index]))
+			for index in polygon.size():
+				edges.append(rig.w3(polygon[index]))
+				edges.append(rig.w3(polygon[(index + 1) % polygon.size()]))
+	var mesh := ArrayMesh.new()
+	_add_navigation_surface(mesh, Mesh.PRIMITIVE_TRIANGLES, fill, SectorMap.BLOCKED_FILL)
+	_add_navigation_surface(mesh, Mesh.PRIMITIVE_LINES, edges, SectorMap.BLOCKED_EDGE)
+	navigation_blockers.mesh = mesh
+
+
+func _add_navigation_surface(mesh: ArrayMesh, mode: Mesh.PrimitiveType,
+		vertices: PackedVector3Array, color: Color) -> void:
+	if vertices.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	mesh.add_surface_from_arrays(mode, arrays)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(mesh.get_surface_count() - 1, material)
+
 
 func mount_map(parent: CanvasItem) -> void:
 	map_parent = parent
 	map.reparent(parent, false)
 
 func update_map(active: bool) -> void:
+	if is_instance_valid(navigation_blockers):
+		navigation_blockers.visible = active and rig.detail_blend > 0.001
 	if is_instance_valid(map):
 		var opacity := 1.0 - smoothstep(0.0, 0.75, float(rig.detail_blend)) if active else 0.0
+		if rig.detail_blend > 0.001 and not host.hud_hidden:
+			_update_planet_marker()
+		elif is_instance_valid(planet_marker):
+			planet_marker.hide()
 		map.set_view(SectorMap.from_battle(rig.cam_pos, rig.limit), rig.limit / (SectorMap.MAP.size * rig.cam_z), opacity)
 
 func update_focus() -> void:

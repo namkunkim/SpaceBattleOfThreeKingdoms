@@ -5,6 +5,7 @@ signal sortie_requested
 signal v2_requested
 signal open_jump_requested
 signal red_cliffs_3d_requested
+signal red_cliffs_defense_requested
 var v2_enabled := false
 var campaign_enabled := false
 var campaign_busy := false
@@ -169,11 +170,13 @@ func request(action: String, token: int, region := Flow.REGION) -> bool:
 		_open_settings()
 		return true
 	if campaign_enabled and token == flow.revision:
-		if action in ["open_jump", "red_cliffs_3d"] and flow.state == Flow.State.SELECT:
+		if action in ["open_jump", "red_cliffs_3d", "red_cliffs_defense"] and flow.state == Flow.State.SELECT:
 			campaign_busy = true
 			for button in buttons: button.disabled = true
 			if action == "red_cliffs_3d":
 				red_cliffs_3d_requested.emit()
+			elif action == "red_cliffs_defense":
+				red_cliffs_defense_requested.emit()
 			else:
 				open_jump_requested.emit()
 			return true
@@ -215,6 +218,7 @@ func _render() -> void:
 			_space()
 			_button("적벽대전 시작", "start")
 			if campaign_enabled:
+				_button("적벽 방어전 · 강하의 마지막 교신", "red_cliffs_defense")
 				_button("적벽대전 3D", "red_cliffs_3d")
 			if campaign_enabled and OS.has_feature("windows"):
 				_button("적벽 · 열린 도약로 — 5개 연속 임무", "open_jump")

@@ -1,0 +1,6 @@
+{
+  "candidate_systems": ["SYS 02", "SYS 03", "SYS 05"],
+  "mobilize_s": 180,
+  "occupation_s": 30,
+  "radius_cells": 3
+}

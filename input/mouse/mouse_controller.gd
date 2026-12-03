@@ -11,6 +11,7 @@ var touch: TouchController
 var _right := false      # 오른쪽 버튼 누름 중
 var _dragging := false   # 오른쪽 끌기로 도착 방향을 정하는 중
 var _start := Vector2.ZERO
+var _context_press := false
 
 func setup(b: Node, t: TouchController) -> void:
 	battle = b
@@ -25,11 +26,14 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
 		var context: bool = battle.has_method("sector_right_click") and battle._hit_fleet(e.position) != null
+		if battle.has_method("sector_facility_context_at") and battle.sector_facility_context_at(e.position):
+			context = true
 		if battle.my_sel().is_empty() and not context:
 			return
 		_right = true
 		_dragging = false
 		_start = e.position
+		_context_press = battle.has_method("sector_context_blocks_move_at") and battle.sector_context_blocks_move_at(_start)
 		get_viewport().set_input_as_handled()
 
 func _input(e: InputEvent) -> void:
@@ -45,9 +49,11 @@ func _input(e: InputEvent) -> void:
 func _motion(p: Vector2) -> void:
 	if not _dragging:
 		var threshold := 8.0 if battle.has_method("sector_right_click") else MOVE
-		if p.distance_to(_start) < threshold or battle.my_sel().is_empty():
+		if p.distance_to(_start) < threshold or (battle.my_sel().is_empty() and not _context_press):
 			return
 		_dragging = true
+	if _context_press:
+		return
 	touch.face_preview = {"p0": battle.s2w(_start), "p1": battle.s2w(p)}
 
 func _release(p: Vector2) -> void:
@@ -56,6 +62,8 @@ func _release(p: Vector2) -> void:
 	_right = false
 	if _dragging:
 		_dragging = false
+		if _context_press:
+			return
 		var q: Vector2 = touch.face_preview.p0
 		var d: Vector2 = battle.s2w(p) - q
 		touch.face_preview = {}
