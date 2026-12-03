@@ -15,6 +15,7 @@ var _recharge_delay_ticks: int
 var _recharge_ticks: int
 var _last_pulse_tick := -1
 var _clock_tick := 0
+var _hits: Array[Dictionary] = []
 
 
 func _init(hz: int) -> void:
@@ -58,6 +59,45 @@ func clear_order(fleet_id: int) -> void:
 
 func target_for(fleet_id: int) -> String:
 	return String(_orders.get(fleet_id, {}).get("site", ""))
+
+
+func ordered_fleets() -> Array:
+	var ids := _orders.keys()
+	ids.sort()
+	return ids
+
+
+func queue_hit(site_id: String, side: int, damage: int, tick: int, event_id: int,
+		source_id: int, hit_index := 0) -> bool:
+	var site: Dictionary = _sites.get(site_id, {})
+	if site.is_empty() or site.owner == side or site.life <= 0 or damage <= 0:
+		return false
+	_hits.append({"site": site_id, "side": side, "damage": damage, "tick": tick,
+		"event_id": event_id, "source_id": source_id, "index": hit_index})
+	return true
+
+
+func resolve_hits_and_recovery(tick: int) -> void:
+	_clock_tick = maxi(_clock_tick, tick)
+	_hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.tick != b.tick:
+			return a.tick < b.tick
+		return a.index < b.index if a.event_id == b.event_id else a.event_id < b.event_id)
+	var pending: Array[Dictionary] = []
+	for hit in _hits:
+		if hit.tick > tick:
+			pending.append(hit)
+			continue
+		if apply_damage(hit.site, hit.side, hit.damage, hit.tick, hit.source_id) and not _events.is_empty():
+			# The next emitted event carries the original shot identity too.
+			var event_index := _events.size() - 1
+			_events[event_index].value.event_id = hit.event_id
+			_events[event_index].value.hit_index = hit.index
+			if _events[event_index].kind == "sector_site_captured":
+				_events[event_index - 1].value.event_id = hit.event_id
+				_events[event_index - 1].value.hit_index = hit.index
+	_hits = pending
+	_update_recharge(tick)
 
 
 func step(tick: int, fleet_info: Callable, can_reach: Callable) -> void:
@@ -155,7 +195,7 @@ func drain_events() -> Array[Dictionary]:
 
 
 func state_key() -> String:
-	var values: Array = [_clock_tick, _last_pulse_tick]
+	var values: Array = [_clock_tick, _last_pulse_tick, _hits]
 	var site_ids := _sites.keys()
 	site_ids.sort()
 	for id in site_ids:

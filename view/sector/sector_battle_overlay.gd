@@ -211,8 +211,9 @@ func _draw() -> void:
 		if not fleet.dead and fleet.contact in ["", "confirmed"] and not battle.camera.is_position_behind(battle.w3(fleet.pos)):
 			_draw_fleet(fleet)
 	if not battle.hud_hidden:
-		if battle.has_method("sector_facility_context_at") and not battle.selected_facility.is_empty():
-			var position: Vector2 = battle.view3d.facility_screen_point(battle.selected_facility)
+		var site: String = battle.sector_highlighted_site()
+		if not site.is_empty():
+			var position: Vector2 = battle.view3d.facility_screen_point(site)
 			if position.is_finite():
 				draw_arc(position, 18.0, 0.0, TAU, 32, Color(UiTheme.GOLD_HI, 0.95), 2.0, true)
 		_draw_direction_preview()
@@ -233,7 +234,7 @@ func _draw_operation_areas() -> void:
 	if battle.sim == null:
 		return
 	var operation: Dictionary = battle.sim.operation_snapshot()
-	if operation.is_empty():
+	if operation.is_empty() or bool(operation.get("logistics_only", false)):
 		return
 	var fortress_label := "요새 공방 3칸" if int(operation.fortress_hp) > 0 else "요새 점령 3칸"
 	var fortress_ink := Color("#e89272") if operation.occupation_active else Color("#e5b376")

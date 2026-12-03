@@ -618,8 +618,14 @@ func _check_gameplay_review_fixes(battle: Node) -> void:
 	for fleet in allies.slice(0, 2):
 		battle._had_move[fleet.id] = true
 		battle._last_dest[fleet.id] = fleet.pos
+	var arrivals: Array[String] = []
+	var note_arrival := func(kind: String, text: String, _fleet_id: int):
+		if kind == "arrival":
+			arrivals.append(text)
+	battle.battle_event.connect(note_arrival)
 	battle._note_arrivals()
-	_check(deck.log_items.size() == 1 and deck.log_items[0].kind == "arrival", "simultaneous fleet arrivals use one communication row")
+	battle.battle_event.disconnect(note_arrival)
+	_check(arrivals.size() == 1 and deck.log_items.size() == 1, "simultaneous fleet arrivals use one communication row")
 	battle._last_dest.clear()
 	battle._had_move.clear()
 	battle._on_event({"kind": "surrender", "sq": allies[1].id})

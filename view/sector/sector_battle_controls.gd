@@ -119,6 +119,8 @@ func _context_button(parent: Container, title: String, action: Callable) -> Butt
 func _build_recording_controls() -> void:
 	var recorder := ScreenRecorder.new()
 	recorder.name = "ScreenRecorder"
+	if battle.has_method("operation_recording_metadata"):
+		recorder.metadata_provider = battle.operation_recording_metadata
 	add_child(recorder)
 	var button := _button("● 녹화 시작", recorder.toggle)
 	button.name = "RecordingToggle"

@@ -50,6 +50,7 @@ var _minimap: ImageTexture
 var stars := PackedVector2Array()
 var stones: Array[Dictionary] = []
 var systems: Array[Dictionary] = []
+var operation_site_owners: Dictionary[String, int] = {}
 var center := Vector2.ZERO
 var zoom := 1.0
 var view_scale := Vector2.ONE
@@ -308,6 +309,11 @@ func build_gas() -> void:
 			image.set_pixel(x, y, tint)
 	gas = ImageTexture.create_from_image(image)
 
+func set_operation_site_owner(site: String, owner: int) -> void:
+	operation_site_owners[site] = owner
+	queue_redraw()
+
+
 func set_view(focus: Vector2, scale: Vector2, alpha: float) -> void:
 	visible = alpha > 0.001
 	if not visible:
@@ -444,12 +450,12 @@ func draw_system(system: Dictionary) -> void:
 	if zoom < 0.65:
 		draw_landmark_label(p, STAR_RADIUS, system.name, Color("#c7d2e5"))
 	if system.has("defense"):
-		_draw_planet_defense(system.defense, p)
+		_draw_planet_defense(system.defense, p, str(system.name))
 
 
-func _draw_planet_defense(defense: Dictionary, system_position: Vector2) -> void:
+func _draw_planet_defense(defense: Dictionary, system_position: Vector2, site: String) -> void:
 	var p: Vector2 = defense.p
-	var tint := defense_color(defense.side)
+	var tint := defense_color(operation_site_owners.get(site, int(defense.side)))
 	var satellites: PackedVector2Array = defense.satellites
 	if zoom < 0.65:
 		var radius := maxf(DEFENSE_ORBIT_RADIUS, 5.0 / zoom)
@@ -494,6 +500,8 @@ func _facility_radius(facility: Dictionary) -> float:
 func draw_facility(facility: Dictionary) -> void:
 	var p: Vector2 = facility.p
 	var tint: Color = facility.color
+	if operation_site_owners.has(str(facility.id)):
+		tint = defense_color(operation_site_owners[str(facility.id)])
 	var radius := _facility_radius(facility)
 	if facility.id == "Fortress":
 		var outline := PackedVector2Array([

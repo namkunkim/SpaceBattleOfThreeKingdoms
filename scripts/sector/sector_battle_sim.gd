@@ -1,5 +1,10 @@
 extends BattleSim
 
+const CampaignLogistics := preload("res://scripts/sector/sector_campaign_logistics.gd")
+const CampaignCheckpoint := preload("res://scripts/sector/sector_campaign_checkpoint.gd")
+const CampaignAi := preload("res://scripts/sector/sector_campaign_logistics_ai.gd")
+const FleetProvisions := preload("res://scripts/sector/sector_campaign_provisions.gd")
+const CAMPAIGN_LOGISTICS_RULES_VERSION := 1
 const OperationVictory := preload("res://scripts/sector/sector_operation_victory.gd")
 const OperationAi := preload("res://scripts/sector/sector_operation_ai.gd")
 const SectorSalvo := preload("res://scripts/sector/sector_salvo.gd")
@@ -35,6 +40,78 @@ class OperationSalvo extends SectorSalvo:
 		super._resolve(shot)
 
 
+class CampaignSalvo extends SectorSalvo:
+	func _shortage(fleet: FleetState, category: String) -> String:
+		var reason := super._shortage(fleet, category)
+		var stock: FleetProvisions = sim.get("provisions")
+		if stock == null or reason not in ["", "ammo"]:
+			return reason
+		var pick := _pick_target(fleet, category)
+		if pick.tgt != null and not stock.shot_available(fleet, _participating_ships(fleet, pick.q)):
+			stock.flag_block(fleet, true)
+			return "provisions" if reason.is_empty() else reason
+		return reason
+
+	func _plan_shot(fleet: FleetState, category: String, target: FleetState, qualified: Array) -> Dictionary:
+		# The base volley reaches this hook only after both eligibility checks
+		# and its ordinary ammunition commit have succeeded.
+		var stock: FleetProvisions = sim.get("provisions")
+		if stock != null:
+			stock.pay_shot(fleet, _participating_ships(fleet, qualified))
+		return super._plan_shot(fleet, category, target, qualified)
+
+	func next_logistics_block(fleet: FleetState) -> Dictionary:
+		if fleet.dead or not fleet.out.is_empty() or fleet.mstate == "retreat":
+			return {}
+		for category: String in C.categories:
+			if sim.st.tick < int(fleet.next_fire[category]):
+				continue
+			var picked := _pick_target(fleet, category)
+			if picked.tgt == null:
+				continue
+			var shot: Dictionary = C.weapons[category].shot
+			var ammo := false
+			if is_charge_cat(category):
+				if fleet.wch[category] < 1:
+					continue
+			else:
+				if fleet.energy_m < int(shot.energy) * BattleRules.MILLI \
+						or fleet.heat_m + int(shot.heat) * BattleRules.MILLI > _heat_cap_m(fleet):
+					continue
+				if int(shot.ammo) <= 0 and int(fleet.ammo[category]) < int(shot.special):
+					continue
+				ammo = int(shot.ammo) > 0 and int(fleet.ammo[category]) < int(shot.ammo)
+			var stock: FleetProvisions = sim.get("provisions")
+			var needs_provisions := not stock.shot_available(fleet, _participating_ships(fleet, picked.q))
+			if ammo or needs_provisions:
+				return {"kind": "shot", "provisions": needs_provisions, "ammo": [category] if ammo else []}
+		return {}
+
+	func _participating_ships(fleet: FleetState, qualified: Array) -> int:
+		var types := {}
+		for platform: Dictionary in qualified:
+			types[platform.type] = true
+		var total := 0
+		for type: String in types:
+			total += present_of(fleet, type)
+		return total
+
+	func _pick_target(fleet: FleetState, category: String) -> Dictionary:
+		if sim.st.tick < fleet.wait:
+			return {"tgt": null, "q": []}
+		return super._pick_target(fleet, category)
+
+	func _resolve(shot: Dictionary) -> void:
+		var source: FleetState = shot.src
+		var target: FleetState = shot.tgt
+		var mission: CampaignLogistics = sim.get("campaign_logistics")
+		if mission != null and source.id >= 0 and source.side != target.side and mission.fortress_protects(target):
+			shot = shot.duplicate()
+			shot.dmg = float(shot.dmg) * 0.70
+		super._resolve(shot)
+
+
+
 class SectorSkills extends SkillCore:
 	func ai_eval(fleet: FleetState, view := {}) -> void:
 		if sim.get("operation") != null and sim.st.tick < fleet.wait:
@@ -45,6 +122,9 @@ class SectorSkills extends SkillCore:
 		return flag(fleet, "reveal_radius") or mul(fleet, "sensor_mul_bp") > BattleRules.BP
 
 	func reveals(side: int, target: FleetState, orders := false) -> bool:
+		var logistics: CampaignLogistics = sim.get("campaign_logistics")
+		if logistics != null and not orders and logistics.facility_reveals(side, target):
+			return true
 		var mission: OperationVictory = sim.get("operation")
 		if mission != null:
 			if sim.st.tick < target.wait:
@@ -86,6 +166,10 @@ var _sector_formation_args := {}
 var _ordered_headings: Dictionary[int, float] = {}
 var _planet_batteries: Array[Dictionary] = []
 var operation: OperationVictory
+var campaign_logistics: CampaignLogistics
+var provisions: FleetProvisions
+var _campaign_profile := {}
+var _campaign_advancing := false
 
 func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary = {}) -> void:
 	super(seed_id, hz, _sector_profile(profile))
@@ -104,7 +188,13 @@ func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary 
 			fleet.spawn = point
 			settled[fleet.id] = point
 	var rules: Dictionary = profile.get("sector_operation", {})
-	if not rules.is_empty() and victory != null:
+	if rules.get("logistics_only", false) and salvo is CampaignSalvo:
+		_campaign_profile = profile.duplicate(true)
+		provisions = FleetProvisions.new(self)
+		campaign_logistics = CampaignLogistics.new(self)
+		if cai != null:
+			cai = CampaignAi.new(cai.A, campaign_logistics)
+	elif not rules.is_empty() and victory != null:
 		operation = OperationVictory.new(self, victory.V, rules)
 		victory = operation
 		if cai != null:
@@ -114,9 +204,17 @@ func _init(seed_id: int = 0, hz: int = BattleRules.TICK_HZ, profile: Dictionary 
 			var launchers: PackedVector2Array = site.satellites.duplicate()
 			for index in launchers.size():
 				launchers[index] = SectorMap.to_battle(launchers[index], rs.world)
-			_planet_batteries.append({"site": site.system, "side": 0 if operation != null else site.side,
+			_planet_batteries.append({"site": site.system, "side": 0 if operation != null or campaign_logistics != null else site.side,
 				"center": SectorMap.to_battle(site.p, rs.world), "launchers": launchers,
 				"ready_tick": 0, "next_launcher": 0})
+
+
+func _tick() -> void:
+	_campaign_advancing = true
+	super._tick()
+	if campaign_logistics != null and not st.over:
+		campaign_logistics.check()
+	_campaign_advancing = false
 
 
 func _update_planet_batteries(timers: bool) -> void:
@@ -128,7 +226,11 @@ func _update_planet_batteries(timers: bool) -> void:
 		if st.tick < battery.ready_tick:
 			continue
 		var side: int = battery.side
-		if operation != null:
+		if campaign_logistics != null:
+			if not campaign_logistics.planet_fire_enabled(battery.site):
+				continue
+			side = campaign_logistics.site_owner(battery.site)
+		elif operation != null:
 			if not operation.site_active(battery.site):
 				continue
 			side = operation.site_owner(battery.site)
@@ -193,6 +295,10 @@ func _fire_sector_installation(site: String, index: int, side: int, origin: Vect
 
 func fingerprint() -> String:
 	var base := super.fingerprint()
+	if campaign_logistics != null:
+		base += "|logistics|" + campaign_logistics.state_key() + "|" + str(provisions.snapshot())
+		if cai is CampaignAi:
+			base += "|" + cai.logistics_state_key()
 	if operation != null:
 		base += "|operation|" + operation.state_key()
 	if _planet_batteries.is_empty():
@@ -203,11 +309,48 @@ func fingerprint() -> String:
 	return (base + "|defense|" + ",".join(battery_state)).sha256_text()
 
 
+func operation_checkpoint() -> Dictionary:
+	return {} if _campaign_advancing else CampaignCheckpoint.capture(self, _campaign_profile, CAMPAIGN_LOGISTICS_RULES_VERSION)
+
+
+func write_operation_checkpoint(path: String) -> Error:
+	return CampaignCheckpoint.write(path, operation_checkpoint())
+
+
+static func restore_operation_checkpoint(packet: Dictionary) -> Dictionary:
+	return CampaignCheckpoint.restore(packet, load("res://scripts/sector/sector_battle_sim.gd"), CAMPAIGN_LOGISTICS_RULES_VERSION)
+
+
+static func read_operation_checkpoint(path: String) -> Dictionary:
+	var packet: Variant = CampaignCheckpoint.read(path)
+	if not packet is Dictionary:
+		return {"ok": false, "sim": null, "error": "unreadable_checkpoint"}
+	return restore_operation_checkpoint(packet)
+
+
 func operation_snapshot() -> Dictionary:
+	if campaign_logistics != null:
+		var snapshot := campaign_logistics.snapshot()
+		snapshot.fleet_provisions = provisions.snapshot()
+		snapshot.rules_version = CAMPAIGN_LOGISTICS_RULES_VERSION
+		snapshot.seed = st.seed_id
+		return snapshot
 	return operation.snapshot() if operation != null else {}
 
 
-func set_facility_control(control: String, enabled: bool) -> bool:
+func operation_site_attack_reason(site_id: String, fleet_ids: Array) -> String:
+	if campaign_logistics == null or st.over:
+		return "inactive"
+	return str(campaign_logistics.player_site_attack_plan(fleet_ids, site_id).reason)
+
+
+func set_facility_control(control: String, enabled: bool, site_id := "") -> bool:
+	if campaign_logistics != null:
+		if not campaign_logistics.can_set_facility_control(control, site_id):
+			return false
+		issue(command(0, [], "sector_facility_control", -1, Vector2.ZERO,
+			{"control": control, "enabled": enabled, "site": site_id}))
+		return true
 	if operation == null or not operation.can_set_facility_control(control):
 		return false
 	if operation.facility_controls[control] != enabled:
@@ -221,6 +364,9 @@ func operation_can_control(fleet_id: int) -> bool:
 
 
 func _apply_human(order: Dictionary) -> void:
+	if campaign_logistics != null:
+		_apply_campaign_human(order)
+		return
 	if operation == null:
 		super._apply_human(order)
 		return
@@ -259,6 +405,61 @@ func _apply_human(order: Dictionary) -> void:
 				return
 		for fleet in _cmd_fleets(order):
 			operation.capture.clear_order(fleet.id)
+
+
+func _apply_campaign_human(order: Dictionary) -> void:
+	var kind := str(order.kind)
+	if kind in ["sector_facility_control", "sector_site_attack"]:
+		if int(order.side) != 0 or st.over:
+			return
+		var args: Variant = order.get("args", {})
+		if not args is Dictionary:
+			_reject(null, "bad_target", 0)
+			return
+		if kind == "sector_facility_control":
+			if not args.get("control") is String or not args.get("enabled") is bool \
+					or not args.get("site", "") is String or not order.get("ids", []).is_empty() \
+					or not campaign_logistics.set_facility_control(args.control, args.enabled, args.get("site", "")):
+				_reject(null, "unknown_command", 0)
+		else:
+			_apply_campaign_site_attack(order.get("ids", []), args.get("site"))
+		return
+	var event_count := _events.size()
+	super._apply_human(order)
+	if int(order.side) != 0 or kind not in ["move", "attack", "stop", "retreat", "restore", "rally", "place", "charge", "delegate"]:
+		return
+	for index in range(event_count, _events.size()):
+		if _events[index].kind == "rejected":
+			return
+	for fleet in _cmd_fleets(order):
+		campaign_logistics.clear_order(fleet.id)
+		if cai is CampaignAi:
+			cai.cancel_resupply(fleet.id)
+
+
+func _apply_campaign_site_attack(ids: Variant, site_id: Variant) -> void:
+	if not ids is Array or not site_id is String:
+		_reject(null, "bad_target", 0)
+		return
+	var plan := campaign_logistics.player_site_attack_plan(ids, site_id)
+	if not str(plan.reason).is_empty():
+		_reject(null, plan.reason, 0)
+		return
+	var goals: Dictionary = plan.goals
+	for id in goals:
+		var fleet := st.by_id(id)
+		var kind := "stop" if fleet.pos.is_equal_approx(goals[id]) else "move"
+		var event_count := _events.size()
+		super._apply_human(command(0, [id], kind, -1, goals[id]))
+		var rejected := false
+		for index in range(event_count, _events.size()):
+			if _events[index].kind == "rejected":
+				rejected = true
+				break
+		if not rejected:
+			campaign_logistics.set_player_order(fleet, site_id)
+			if cai is CampaignAi:
+				cai.cancel_resupply(fleet.id)
 
 
 func _apply_site_attack(order: Dictionary) -> void:
@@ -340,7 +541,20 @@ func _movement_speed_limit(fleet: FleetState) -> float:
 	if salvo == null:
 		return super._movement_speed_limit(fleet)
 	var limit := (salvo as SectorSalvo).formation_speed_limit(fleet)
-	return minf(limit, fleet.speed_cap) if fleet.speed_cap > 0.0 and fleet.charge <= 0 else limit
+	if fleet.speed_cap > 0.0 and fleet.charge <= 0:
+		limit = minf(limit, fleet.speed_cap)
+	if provisions != null and (fleet.has_move or fleet.target_id >= 0):
+		var ordinary := fleet.speed * (float(R.charge_speed_mul) if fleet.charge > 0 else 1.0)
+		if fleet.speed_cap > 0.0 and fleet.charge <= 0:
+			ordinary = minf(ordinary, fleet.speed_cap)
+		if terrain != null:
+			ordinary *= float(BattleRules.BP) / float(terrain.move_cost_bp(fleet.pos))
+		if cmd != null:
+			ordinary *= 1.0 + cmd.penalty(fleet, "move_pct")
+		if skills != null:
+			ordinary *= skills.mulf(fleet, "speed_mul_bp")
+		limit = provisions.movement_speed(fleet, minf(ordinary, limit))
+	return limit
 
 func _arrived_at_waypoint(fleet: FleetState, radius: float) -> bool:
 	if not super._arrived_at_waypoint(fleet, radius) or _berth_holds.has(fleet.id):
@@ -372,7 +586,14 @@ func _fleet_phase(timers: bool) -> void:
 		var fleet := st.by_id(id)
 		destinations[id] = fleet.move_to
 		fleet.move_to = _berth_holds[id]
+	var prior_positions: Dictionary[int, Vector2] = {}
+	if provisions != null:
+		for fleet: FleetState in st.fleets:
+			prior_positions[fleet.id] = fleet.pos
 	super._fleet_phase(timers)
+	if provisions != null:
+		for fleet: FleetState in st.fleets:
+			provisions.movement_committed(fleet, prior_positions[fleet.id], fleet.moving)
 	for id: int in destinations:
 		var fleet := st.by_id(id)
 		if _berth_holds.has(id):
@@ -575,7 +796,12 @@ static func _sector_profile(profile: Dictionary) -> Dictionary:
 	var combat: Dictionary = result.combat
 	for formation: String in FORMATION_MOBILITY_BP:
 		combat.formations[formation].mobility_bp = FORMATION_MOBILITY_BP[formation]
-	if not result.get("sector_operation", {}).is_empty():
+	var operation_rules: Dictionary = result.get("sector_operation", {})
+	if operation_rules.get("logistics_only", false):
+		combat["sector_campaign_logistics"] = true
+		if combat.has("supply"):
+			combat.supply.bases = []
+	elif not operation_rules.is_empty():
 		combat["sector_operation_reserves"] = true
 		if combat.has("victory"):
 			combat.victory.time_limit_s = maxi(1, int(result.sector_operation.get("deadline_s", 600)))
@@ -630,8 +856,12 @@ static func _set_operation_exit_points(profile: Dictionary) -> void:
 
 func _spawn(definition: Dictionary, side: int) -> FleetState:
 	if salvo != null and not salvo is SectorSalvo:
-		salvo = OperationSalvo.new(self, salvo.C) if salvo.C.get("sector_operation_reserves", false) \
-			else SectorSalvo.new(self, salvo.C)
+		if salvo.C.get("sector_campaign_logistics", false):
+			salvo = CampaignSalvo.new(self, salvo.C)
+		elif salvo.C.get("sector_operation_reserves", false):
+			salvo = OperationSalvo.new(self, salvo.C)
+		else:
+			salvo = SectorSalvo.new(self, salvo.C)
 	var fleet := super._spawn(definition, side)
 	if definition.has("sector_heading"):
 		fleet.heading = float(definition.sector_heading)
@@ -703,6 +933,8 @@ func _orient(fleet: FleetState, angle: float, rate_deg := -1.0) -> void:
 	super._orient(fleet, angle, rate_deg)
 
 func _hold_blocker(fleet: FleetState, old: Vector2) -> Vector2:
+	if cai is CampaignAi and cai.is_resupplying(fleet.id):
+		return Vector2.INF
 	if _berth_relocations.has(fleet.id):
 		return Vector2.INF
 	# A direct map move may close the distance even after contact.

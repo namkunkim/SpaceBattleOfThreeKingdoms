@@ -7,9 +7,12 @@ const SectorControls := preload("res://view/sector/sector_battle_controls.gd")
 const SectorOverlay := preload("res://view/sector/sector_battle_overlay.gd")
 const SectorFire := preload("res://view/sector/sector_fire_effects.gd")
 const SectorFormation := preload("res://view/sector/sector_formation.gd")
+const LogisticsPopup := preload("res://view/sector/sector_logistics_popup.gd")
 const SectorSim := preload("res://scripts/sector/sector_battle_sim.gd")
 
 var sector_controls: Control
+var logistics_popup: PopupMenu
+var _logistics_refresh_s := 0.0
 var sector_overlay: Node2D
 var sector_groups: Dictionary[int, Dictionary] = {}
 var _synchronizing_sector_group := false
@@ -36,11 +39,16 @@ func _ready() -> void:
 	sector_controls = SectorControls.new()
 	layer.add_child(sector_controls)
 	sector_controls.setup(self)
+	if sim.operation_snapshot().get("logistics_only", false):
+		logistics_popup = LogisticsPopup.new()
+		layer.add_child(logistics_popup)
+		logistics_popup.setup(self)
 
 func _new_battle_sim(seed_id: int, profile: Dictionary) -> BattleSim:
 	if not profile.get("rules", {}).is_empty() and profile.has("combat"):
 		_extend_sector_field(profile)
 		_place_fleets_in_lanes(profile)
+		profile["sector_operation"] = {"logistics_only": true}
 	return SectorSim.new(seed_id, BattleRules.TICK_HZ, profile)
 
 func _extend_sector_field(profile: Dictionary) -> void:
@@ -123,6 +131,11 @@ func _process(delta: float) -> void:
 		rig.cam_z = rig.overview_zoom() if was_full else zoom
 		rig.clamp_cam()
 	super._process(delta)
+	if is_instance_valid(logistics_popup) and logistics_popup.visible:
+		_logistics_refresh_s -= delta
+		if _logistics_refresh_s <= 0.0:
+			_logistics_refresh_s = 0.1
+			logistics_popup.refresh_site()
 
 func _publish_game(candidate: Dictionary, candidate_org: Dictionary) -> void:
 	sector_groups.clear()
@@ -136,6 +149,39 @@ func _on_event(event: Dictionary) -> void:
 		_rejected_orders += 1
 	if event.kind == "salvo" and is_instance_valid(sector_overlay):
 		sector_overlay.add_salvo(event)
+	if not is_instance_valid(logistics_popup):
+		return
+	match event.kind:
+		"sector_site_service":
+			var report: Dictionary = event.value
+			var fleet: BattleViewModel.FleetView = by_id(int(event.sq))
+			if int(report.owner) == 0 and fleet != null:
+				var site: String = str(report.site)
+				var beneficiary := fleet.fname.trim_suffix(" 함대")
+				add_log("%s 재고 %d회 · %s\n수리 +%d · 물자 +%d · 탄약 +%d" % [
+					LogisticsPopup.SHORT_NAMES.get(site, site), report.supply, beneficiary,
+					report.hull_restored, report.provisions, report.ammo], "site_service", fleet)
+		"sector_site_captured":
+			var site: String = str(event.value.site)
+			add_log("%s · %s 소유로 이전" % [LogisticsPopup.SHORT_NAMES.get(site, site),
+				"연합군" if int(event.value.owner) == 0 else "위군"], "", null)
+		"sector_site_recharged":
+			if int(event.value.life) == int(event.value.amount):
+				var site: String = str(event.value.site)
+				add_log("%s 재가동" % LogisticsPopup.SHORT_NAMES.get(site, site), "", null)
+
+func operation_recording_metadata() -> Dictionary:
+	var snapshot: Dictionary = sim.operation_snapshot()
+	if not bool(snapshot.get("logistics_only", false)):
+		return {}
+	var metadata := {"operation": "red_cliffs_3d", "seed": snapshot.seed,
+		"rules_version": snapshot.rules_version, "tick": sim.st.tick, "difficulty": difficulty,
+		"camera": "2d" if rig.overview else "3d", "finished": sim.st.over}
+	if sim.st.over:
+		metadata["winner"] = "coalition" if sim.st.win else "wei"
+		metadata["result"] = sim.st.end_reason
+	return metadata
+
 
 func set_sector_overview(value: bool, anchor := Vector2.INF) -> void:
 	if rig.overview == value:
@@ -214,13 +260,25 @@ func sector_select_at(point: Vector2, additive: bool) -> void:
 		return
 	_select_sector_fleet(hits[0] if not hits.is_empty() else null, additive)
 
+func sector_highlighted_site() -> String:
+	return logistics_popup.site_id if is_instance_valid(logistics_popup) and logistics_popup.visible else ""
+
+
+func sector_facility_context_at(point: Vector2) -> bool:
+	return is_instance_valid(logistics_popup) and G.state == "play" and not placing and not hud_hidden \
+		and not sim.st.over and _map_fleets_at(point).is_empty() and not view3d.operation_site_at(point).is_empty()
+
+
 func sector_right_click(point: Vector2) -> void:
 	sector_controls.close_context()
 	var hits := _map_fleets_at(point)
 	if rig.overview and hits.size() > 1:
 		sector_controls.show_fleet_choices(hits, point, sector_open_fleet_context.bind(point))
 	elif hits.is_empty():
-		order_move(s2w(point))
+		if sector_facility_context_at(point):
+			logistics_popup.open_site(view3d.operation_site_at(point), point)
+		else:
+			order_move(s2w(point))
 	else:
 		sector_open_fleet_context(hits.front(), point)
 

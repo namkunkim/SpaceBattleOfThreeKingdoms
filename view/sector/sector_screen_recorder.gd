@@ -12,6 +12,8 @@ const RECORDING_DIRECTORY := "user://recordings"
 var state := State.IDLE
 var message := ""
 var last_clip := ""
+var metadata_provider := Callable()
+var _metadata: Dictionary = {}
 
 var _worker := Thread.new()
 var _frames_ready := Semaphore.new()
@@ -81,12 +83,19 @@ func _start() -> void:
 		_set_status(State.IDLE, "녹화를 시작할 수 없습니다")
 		return
 
+	_metadata = {}
+	if metadata_provider.is_valid():
+		var metadata: Dictionary = metadata_provider.call()
+		if not metadata.is_empty():
+			_metadata = {"start": metadata}
 	_started_us = Time.get_ticks_usec()
 	RenderingServer.frame_post_draw.connect(_capture_frame)
 	_set_status(State.RECORDING, "")
 
 
 func _stop(notify := true) -> void:
+	if metadata_provider.is_valid() and not _metadata.is_empty():
+		_metadata["end"] = metadata_provider.call()
 	RenderingServer.frame_post_draw.disconnect(_capture_frame)
 	_lock.lock()
 	_end_frame = maxi(1, ceili(_elapsed_frames()))
@@ -132,14 +141,28 @@ func _process(_delta: float) -> void:
 		_set_status(State.IDLE, result.message)
 	else:
 		last_clip = result.path
-		_set_status(State.IDLE, "MP4 저장 완료")
+		var metadata_error := _save_metadata(last_clip)
+		_set_status(State.IDLE, "MP4 저장 완료" if metadata_error == OK else "MP4 저장 완료 · 작전 정보 저장 실패")
 
 
 func _exit_tree() -> void:
 	if RenderingServer.frame_post_draw.is_connected(_capture_frame):
 		_stop(false)
 	if _worker.is_started():
-		_worker.wait_to_finish()
+		var result: Dictionary = _worker.wait_to_finish()
+		if not result.path.is_empty():
+			_save_metadata(result.path)
+
+
+func _save_metadata(clip_path: String) -> Error:
+	if _metadata.is_empty():
+		return OK
+	var file := FileAccess.open(clip_path.get_basename() + ".json", FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	var saved := file.store_string(JSON.stringify(_metadata, "\t") + "\n")
+	file.flush()
+	return file.get_error() if saved else ERR_FILE_CANT_WRITE
 
 
 func _set_status(next_state: State, text: String) -> void:

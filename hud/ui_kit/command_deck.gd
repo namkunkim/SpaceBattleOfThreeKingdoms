@@ -253,7 +253,8 @@ func show_screen(name: String) -> void:
 	overlay.visible = in_battle and name != "result"
 	# The defense scenario displays its own operation objectives.
 	var sim: BattleSim = battle.sim
-	objectives.visible = sim == null or not sim.has_method("operation_snapshot") or sim.operation_snapshot().is_empty()
+	var operation: Dictionary = sim.operation_snapshot() if sim != null and sim.has_method("operation_snapshot") else {}
+	objectives.visible = operation.is_empty() or bool(operation.get("logistics_only", false))
 
 # 출격 준비: 서막을 아직 안 봤으면 서막(첫 회만), 아니면 브리핑(NARRATIVE-RED-CLIFFS §11.1).
 # 진입 흐름이 바뀌어도 "첫 진입 때 한 번, 전투 브리핑 전"은 이 함수 하나로 지킨다.
@@ -329,7 +330,12 @@ func fleet_provision(fleet_id: int, side: int) -> Dictionary:
 	if side != 0:
 		return {}
 	var provision: Dictionary = _fleet_provisions.get(fleet_id, {})
-	return provision if float(provision.get("max", 0.0)) > 0.0 else {}
+	return provision
+
+
+func fleet_life(fleet_id: int) -> Vector2i:
+	var fleet: FleetState = battle.sim.st.by_id(fleet_id)
+	return Vector2i(int(fleet.hull), int(fleet.max_hull)) if fleet != null else Vector2i.ZERO
 
 
 func _refresh_fleet_provisions() -> void:
@@ -574,18 +580,29 @@ func _clear_log() -> void:
 
 func add_log_entry(kind: String, text: String, fleet_id: int) -> void:
 	var stamp := int(battle.G.t)
+	var lines := text.split("\n", false)
 	var item := W.DrawPanel.new(func(c: Control):
 		var col := UiTheme.ALLY
 		if kind == "foe":
 			col = UiTheme.FOE
 		elif kind == "sys":
 			col = UiTheme.WARN
-		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.03, 0.05, 0.065, 0.72))
+		var line_width := c.size.x
+		if kind == "site_service":
+			line_width = minf(line_width, top_bar.global_position.x - c.global_position.x - 6.0)
+		if line_width <= 52.0:
+			return
+		c.draw_rect(Rect2(0, 0, line_width, c.size.y), Color(0.03, 0.05, 0.065, 0.72))
 		c.draw_rect(Rect2(0, 0, 2, c.size.y), col)
 		UiDraw.text(c, Vector2(10, 19), "%02d:%02d" % [stamp / 60, stamp % 60], "regular", 11, UiTheme.INK_3)
-		UiDraw.text(c, Vector2(52, 19), text, "bold" if kind == "sys" else "medium", 13, UiTheme.GOLD_HI if kind == "sys" else UiTheme.INK))
+		var weight := "bold" if kind == "sys" else "medium"
+		var ink := UiTheme.GOLD_HI if kind == "sys" else UiTheme.INK
+		for i in lines.size():
+			var x := 52.0 if i == 0 else 10.0
+			UiDraw.text(c, Vector2(x, 19 + i * 17), lines[i], weight, 13, ink,
+				HORIZONTAL_ALIGNMENT_LEFT, line_width - x - 4.0 if kind == "site_service" else -1.0))
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	item.custom_minimum_size = Vector2(372, 28)
+	item.custom_minimum_size = Vector2(372, 28 + maxi(0, lines.size() - 1) * 17)
 	log_box.add_child(item)
 	log_box.move_child(item, 0)
 	item.modulate.a = 0.0
@@ -594,7 +611,7 @@ func add_log_entry(kind: String, text: String, fleet_id: int) -> void:
 	tw.tween_property(item, "modulate:a", 1.0, 0.3)
 	log_items.append({"node": item, "age": 0.0, "kind": kind})
 	while log_items.size() > 3:
-		var index := log_items.find_custom(func(entry): return entry.kind != "foe")
+		var index := log_items.find_custom(func(entry: Dictionary) -> bool: return entry.get("kind", "") != "foe")
 		if index == -1:
 			index = 0
 		var node: Control = log_items[index].node
@@ -792,25 +809,37 @@ func _info_single(c: Control, f) -> void:
 	_chevron(c)
 	# 함선 막대: 남은 수 + 방금 잃은 몫(연속 막대)
 	var known: bool = f.contact == "" or f.max_band > 0   # 추정·상실 접촉은 전력을 모른다
-	var frac: float = BattleSource.strength_frac(f)
-	var bar := Rect2(x + 4, 52, c.size.x - x - 4 - 100, 9)
+	var provision := fleet_provision(f.id, f.side)
+	var logistics := not provision.is_empty()
+	var life := fleet_life(f.id) if logistics else Vector2i.ZERO
+	var frac := clampf(float(life.x) / maxi(1, life.y), 0.0, 1.0) if logistics else BattleSource.strength_frac(f)
+	var bar := Rect2(x + 4, 52, c.size.x - x - 4 - (146 if logistics else 100), 9)
 	c.draw_rect(bar, Color(0.04, 0.06, 0.09))
 	c.draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), UiTheme.FOE if foe else UiTheme.LIFE)
 	var shown_frac: float = f.shown / f.max_ships if known else 0.0
-	if shown_frac > frac:
+	if not logistics and shown_frac > frac:
 		c.draw_rect(Rect2(bar.position + Vector2(bar.size.x * frac, 0), Vector2(bar.size.x * (shown_frac - frac), bar.size.y)), Color(UiTheme.FOE, 0.5))
 	c.draw_rect(bar.grow(0.5), UiTheme.LINE, false, 1.0)
-	if f.contact != "":   # 적은 정확한 척 수를 모른다: 전력 구간만
+	if logistics:
+		UiDraw.text(c, Vector2(c.size.x - 18, 61), "LIFE %d / %d" % [life.x, life.y], "regular", 11, UiTheme.INK, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
+	elif f.contact != "":   # 적은 정확한 척 수를 모른다: 전력 구간만
 		UiDraw.text(c, Vector2(c.size.x - 18, 61), BattleSource.contact_strength_text(f), "bold", 13, UiTheme.INK, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
 	else:
 		UiDraw.text(c, Vector2(c.size.x - 18, 61), "%d" % ceili(f.ships), "bold", 15, UiTheme.INK, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
 		UiDraw.text(c, Vector2(c.size.x - 52, 61), "/ %d척" % int(f.max_ships), "regular", 11, UiTheme.INK_3, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
-	var provision := fleet_provision(f.id, f.side)
-	if not provision.is_empty():
+	if logistics:
 		UiDraw.text(c, Vector2(bar.position.x, 77), "물자", "medium", 11, UiTheme.CP)
 		W.draw_provision_bar(c, Rect2(bar.position.x + 30, 69, bar.size.x - 30, 7), provision)
-		var quantity := "%.1f / %.1f" % [provision.value, provision.max]
-		UiDraw.text(c, Vector2(c.size.x - 18, 77), quantity, "regular", 11, UiTheme.INK_2, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
+		var quantity := "%d / %d" % [int(provision.get("current", provision.get("value", 0))), int(provision.get("max", 0))]
+		var flags := PackedStringArray()
+		if bool(provision.get("slowed", false)):
+			flags.append("감속")
+		if bool(provision.get("blocked", false)):
+			flags.append("사격 제한")
+		if not flags.is_empty():
+			quantity += " · " + "·".join(flags)
+		UiDraw.text(c, Vector2(c.size.x - 18, 77), quantity, "regular", 11,
+			UiTheme.WARN if not flags.is_empty() else UiTheme.INK_2, HORIZONTAL_ALIGNMENT_RIGHT, 0.0)
 	if not info_open:
 		return
 	# 함종 구성: 화면 숫자는 코어 카운터만(리뷰 C-1). 카운터가 없으면(POC) 보이는 함종 이름만 숫자 없이 쓴다.

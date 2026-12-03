@@ -11,6 +11,8 @@ var terrain: Node3D
 var mapped_extent := Vector2.ZERO
 var navigation_blockers: MeshInstance3D
 var planet_marker: Label3D
+var landmarks: Landmarks
+var site_owners: Dictionary[String, int] = {}
 
 func setup(h: Node3D, camera_rig: CameraRig) -> void:
 	host = h
@@ -67,16 +69,31 @@ func build_backdrop(_terrain_field := {}) -> void:
 	terrain.build_background_stars()
 	terrain.build_gas(map, SectorMap.MAP)
 	terrain.build_rocks(map)
-	var landmarks := Landmarks.new()
+	site_owners.clear()
+	landmarks = Landmarks.new()
 	landmarks.name = "Landmarks"
 	terrain.add_child(landmarks)
 	landmarks.build(map)
+	_update_site_owners()
 	planet_marker = null
 	_update_planet_marker()
 	var volume := terrain.get_node("SectorGasVolume") as MeshInstance3D
 	volume.material_override.set_shader_parameter("world_offset", terrain.position)
 	volume.material_override.set_shader_parameter("world_scale", terrain.scale)
 	terrain.visible = rig.detail_blend > 0.001
+
+func _update_site_owners() -> void:
+	if host.sim == null or not is_instance_valid(landmarks):
+		return
+	var sites: Dictionary = host.sim.operation_snapshot().get("sites", {})
+	for site: String in sites:
+		var owner := int(sites[site].get("owner", 0))
+		if site_owners.get(site, -1) == owner:
+			continue
+		site_owners[site] = owner
+		map.set_operation_site_owner(site, owner)
+		landmarks.set_site_owner(site, owner)
+
 
 func _update_planet_marker() -> void:
 	if not is_instance_valid(terrain) or host.sim == null:
@@ -97,14 +114,15 @@ func _update_planet_marker() -> void:
 		terrain.add_child(planet_marker)
 	var local := SectorMap.from_battle(planet.point, rig.limit)
 	planet_marker.position = Vector3(local.x, SectorMap.SYSTEM_ELEVATION + 32.0, local.y)
-	var state := "경합" if planet.contested else ("위군 점령" if planet.active else "방어")
+	var owner := int(site_owners.get(str(planet.site), 0))
+	var state := "경합" if planet.contested else ("위군 소유" if owner == 1 else "연합 소유")
 	var label := "%s 거주 행성 · %s" % [planet.site, state]
 	if planet.active:
 		label += " %d/%d초" % [floori(float(planet.progress_s)), int(planet.required_s)]
 	if planet_marker.text != label:
 		planet_marker.text = label
 		planet_marker.modulate = Color("#a9d4ae") if planet.contested else (
-			Color("#f59ca7") if planet.active else Color("#ffd997"))
+			SectorMap.defense_color(owner))
 	planet_marker.show()
 
 func _habitable_body(site: String) -> MeshInstance3D:
@@ -250,6 +268,7 @@ func update_map(active: bool) -> void:
 	if is_instance_valid(navigation_blockers):
 		navigation_blockers.visible = active and rig.detail_blend > 0.001
 	if is_instance_valid(map):
+		_update_site_owners()
 		var opacity := 1.0 - smoothstep(0.0, 0.75, float(rig.detail_blend)) if active else 0.0
 		if rig.detail_blend > 0.001 and not host.hud_hidden:
 			_update_planet_marker()

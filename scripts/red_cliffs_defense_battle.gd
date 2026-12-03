@@ -206,6 +206,10 @@ func sector_select_at(point: Vector2, additive: bool) -> void:
 	super.sector_select_at(point, additive)
 
 
+func sector_highlighted_site() -> String:
+	return selected_facility
+
+
 func sector_facility_context_at(point: Vector2) -> bool:
 	return not selected_facility.is_empty() and _facility_commands_available() \
 		and view3d.operation_site_at(point) == selected_facility

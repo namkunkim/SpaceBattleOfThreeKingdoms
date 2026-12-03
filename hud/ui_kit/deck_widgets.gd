@@ -4,7 +4,9 @@ extends RefCounted
 # 명령 데크에서 쓰는 작은 부품들.
 
 static func draw_provision_bar(canvas: CanvasItem, area: Rect2, provision: Dictionary) -> void:
-	var fraction := clampf(float(provision.value) / float(provision.max), 0.0, 1.0)
+	var maximum := int(provision.get("max", 0))
+	var current := int(provision.get("current", provision.get("value", 0)))
+	var fraction := clampf(float(current) / float(maxi(1, maximum)), 0.0, 1.0)
 	canvas.draw_rect(area, UiTheme.SLOT)
 	if fraction > 0.0:
 		var fill := Rect2(area.position, Vector2(area.size.x * fraction, area.size.y))

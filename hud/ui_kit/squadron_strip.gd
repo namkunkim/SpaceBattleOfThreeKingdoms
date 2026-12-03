@@ -188,7 +188,8 @@ func _draw() -> void:
 		var has_provisions := not provision.is_empty()
 		var name_y := r.end.y - (17.0 if has_provisions else 14.0)
 		UiDraw.text(self, Vector2(r.position.x, name_y), f.fname, "medium", 11, UiTheme.GOLD_HI if sel else UiTheme.INK_2, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		var frac: float = f.ships / f.max_ships
+		var life: Vector2i = deck.fleet_life(f.id) if has_provisions else Vector2i.ZERO
+		var frac: float = clampf(float(life.x) / maxi(1, life.y), 0.0, 1.0) if has_provisions else f.ships / f.max_ships
 		var hull := Rect2(r.position.x + 4, r.end.y - (14.0 if has_provisions else 9.0), r.size.x - 8, 4)
 		draw_rect(hull, UiTheme.SLOT)
 		draw_rect(Rect2(hull.position, Vector2(hull.size.x * frac, hull.size.y)), UiTheme.LIFE if frac > 0.35 else UiTheme.WARN)
