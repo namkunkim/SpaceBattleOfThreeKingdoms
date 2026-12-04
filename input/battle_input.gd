@@ -105,6 +105,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if host.G.state != "play":
 		return
 	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT and host.has_method("sector_select_at") and host.sector_overlay.offscreen_fleet_at(event.position) != null:
+			host.sector_select_at(event.position, false)
+			get_viewport().set_input_as_handled()
+			return
 		match event.button_index:
 			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE:   # 오른쪽은 MouseController(명령)
 				host.drag = {"s": event.position, "c": event.position, "btn": event.button_index, "moved": false, "mode": "", "shift": event.shift_pressed, "last": event.position}

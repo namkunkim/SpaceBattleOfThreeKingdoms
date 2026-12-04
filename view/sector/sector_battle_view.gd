@@ -172,6 +172,66 @@ func _project_site(position: Vector3) -> Vector2:
 	return Vector2.INF if rig.camera.is_position_behind(position) else rig.camera.unproject_position(position)
 
 
+# Screen areas which the existing operation-site hit test can consume.
+func operation_site_hit_rects() -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	if not is_instance_valid(terrain) or not is_instance_valid(map):
+		return result
+	var viewport := map.get_viewport_rect()
+	for facility in SectorMap.FACILITIES:
+		var center := facility_screen_point(facility.id)
+		if center.is_finite():
+			var radius := maxf(14.0, float(facility.radius) * map.zoom)
+			var hit := Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
+			if hit.intersects(viewport):
+				result.append(hit.intersection(viewport))
+		if rig.overview:
+			var label: Rect2 = map.facility_label_rect(facility)
+			if label.intersects(viewport):
+				result.append(label.intersection(viewport))
+		else:
+			var anchor := terrain.get_node_or_null(NodePath("Landmarks/" + facility.id)) as Node3D
+			if anchor == null:
+				continue
+			var bounds: AABB = anchor.get_meta("pick_bounds", AABB())
+			var corners: Array[Vector3] = []
+			for x in 2:
+				for y in 2:
+					for z in 2:
+						corners.append(anchor.to_global(bounds.position + bounds.size * Vector3(x, y, z)))
+			var clip_z: float = -rig.camera.near * 1.01
+			var visible_points: Array[Vector3] = []
+			for world in corners:
+				if rig.camera.to_local(world).z <= clip_z:
+					visible_points.append(world)
+			for i in 8:
+				for axis in [1, 2, 4]:
+					if i & axis:
+						continue
+					var a: Vector3 = corners[i]
+					var b: Vector3 = corners[i | axis]
+					var az: float = rig.camera.to_local(a).z
+					var bz: float = rig.camera.to_local(b).z
+					if (az < clip_z and bz > clip_z) or (bz < clip_z and az > clip_z):
+						visible_points.append(a.lerp(b, (clip_z - az) / (bz - az)))
+			var projected := Rect2()
+			var count := 0
+			for world in visible_points:
+				var point := rig.camera.unproject_position(world)
+				if point.is_finite():
+					projected = Rect2(point, Vector2.ZERO) if count == 0 else projected.expand(point)
+					count += 1
+			if count > 0 and projected.intersects(viewport):
+				result.append(projected.intersection(viewport))
+	for site in SectorMap.RELOCATED_SYSTEMS:
+		var center := facility_screen_point(site)
+		if center.is_finite():
+			var hit := Rect2(center - Vector2.ONE * 18.0, Vector2.ONE * 36.0)
+			if hit.intersects(viewport):
+				result.append(hit.intersection(viewport))
+	return result
+
+
 func operation_site_at(screen_point: Vector2) -> String:
 	var facility := facility_at(screen_point)
 	if not facility.is_empty():

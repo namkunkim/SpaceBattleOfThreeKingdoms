@@ -65,6 +65,17 @@ func _extend_sector_field(profile: Dictionary) -> void:
 	for site: Dictionary in sites:
 		site.position[0] += padding.x
 		site.position[1] += padding.y
+	# The standard sector alliance exit must lie on the open western lane.
+	# Operation-specific profiles can still replace it in SectorSim.
+	var exits: Dictionary = profile.get("scenario", {}).get("escape_points", {})
+	if exits.has("liu_sun_alliance"):
+		var exit: Dictionary = exits.liu_sun_alliance
+		var bounds := Vector2(float(profile.rules.world_w), float(profile.rules.world_h))
+		var map := SectorMap.new()
+		var x := SectorMap.from_battle(Vector2(float(exit.position[0]), 0.0), bounds).x
+		var point := SectorMap.to_battle(Vector2(x, map.horizontal_axis(x)), bounds)
+		exit.position = [point.x, point.y]
+		map.free()
 	var movement: Dictionary = terrain.get("movement_field", {})
 	if not movement.is_empty():
 		var columns := int(movement.columns)
@@ -253,6 +264,11 @@ func can_command_sector_fleet(_fleet_id: int) -> bool:
 
 
 func sector_select_at(point: Vector2, additive: bool) -> void:
+	if is_instance_valid(sector_overlay) and sector_overlay.has_method("offscreen_fleet_at"):
+		var offscreen = sector_overlay.offscreen_fleet_at(point)
+		if offscreen != null:
+			focus_sector_fleet(offscreen)
+			return
 	sector_controls.close_context()
 	var hits := _map_fleets_at(point)
 	if rig.overview and hits.size() > 1:

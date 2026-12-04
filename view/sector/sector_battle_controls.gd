@@ -8,6 +8,7 @@ var battle: Node
 var orbiting := false
 var fighter_sources: Array = []
 var order_mode := ""
+var order_row: HBoxContainer
 var order_prompt: Label
 var choice_layer: Control
 var choice_positions: Dictionary[int, Vector2] = {}
@@ -29,23 +30,37 @@ var detail_button: Button
 
 func setup(host: Node) -> void:
 	battle = host
+	get_viewport().size_changed.connect(close_fleet_choices)
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	offset_left = -300
 	offset_top = 104
 	add_theme_constant_override("separation", 8)
 	overview_button = _button("2D 성계", battle.show_sector_extent, true)
 	detail_button = _button("3D 성계", battle.show_sector_detail, true)
+	overview_button.pressed.connect(close_fleet_choices)
+	detail_button.pressed.connect(close_fleet_choices)
 	_button("이동", begin_order.bind("move"))
 	_button("방향", begin_order.bind("face"))
 	_button("공격 지정", begin_order.bind("attack"))
 	group_button = _button("그룹 생성", battle.store_sector_group)
 	release_button = _button("그룹 해제", battle.release_sector_group)
 	gather_button = _button("그룹 집결", begin_order.bind("gather"))
+	order_row = HBoxContainer.new()
+	order_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	order_row.offset_left = -340
+	order_row.offset_top = 210
+	order_row.add_theme_constant_override("separation", 8)
+	get_parent().add_child(order_row)
+	order_row.hide()
 	order_prompt = Label.new()
-	add_child(order_prompt)
+	order_row.add_child(order_prompt)
 	order_prompt.hide()
 	confirm_button = _button("공격 확정", confirm_attack)
 	cancel_button = _button("공격 취소", cancel_fighter_targeting)
+	remove_child(confirm_button)
+	remove_child(cancel_button)
+	order_row.add_child(confirm_button)
+	order_row.add_child(cancel_button)
 	confirm_button.hide()
 	cancel_button.hide()
 	_build_recording_controls()
@@ -186,6 +201,7 @@ func begin_order(mode: String) -> void:
 	}
 	order_prompt.text = action[mode] + " · Esc 취소"
 	order_prompt.show()
+	order_row.show()
 
 func cancel_fighter_targeting() -> void:
 	if not order_mode.is_empty():
@@ -195,6 +211,7 @@ func cancel_fighter_targeting() -> void:
 	attack_sources.clear()
 	attack_target = -1
 	order_prompt.hide()
+	order_row.hide()
 	confirm_button.hide()
 	cancel_button.hide()
 
@@ -206,11 +223,82 @@ func confirm_attack() -> void:
 	if valid:
 		battle.order_attack(target)
 
+func _choice_hud_rects() -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	var deck = battle.presentation.hud
+	var controls: Array = [deck.sys_bar.get_parent(), deck.objectives, deck.cmd_panel,
+		deck.strip, deck.supply_menu, deck.multi_btn, deck.top_bar, deck.cp_bar,
+		deck.info, deck.radar, deck.undo_bar, self, context_panel, order_row]
+	controls.append_array(deck.grp_btns)
+	for control in controls:
+		if is_instance_valid(control) and control is Control and control.is_visible_in_tree():
+			result.append(control.get_global_rect())
+	result.append_array(battle.view3d.operation_site_hit_rects())
+	return result
+
+func _choice_layout(fleets: Array, center: Vector2, radius: float, viewport: Rect2, blocked: Array[Rect2]) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for i in fleets.size():
+		var fleet = fleets[i]
+		choice_positions[fleet.id] = center + Vector2.from_angle(TAU * i / fleets.size()) * radius
+		var area: Rect2 = battle.sector_overlay.fleet_area(fleet)
+		var button_size: Vector2 = area.size.max(Vector2(52, 45))
+		var rect := Rect2(area.get_center() - button_size * 0.5, button_size)
+		if not viewport.encloses(rect):
+			return []
+		for hud_rect: Rect2 in blocked:
+			if rect.intersects(hud_rect):
+				return []
+		for other: Rect2 in rects:
+			if rect.intersects(other):
+				return []
+		rects.append(rect)
+	return rects
+
 func show_fleet_choices(fleets: Array, point: Vector2, choose_fleet: Callable) -> void:
 	close_fleet_choices()
-	var radius := maxf(76.0, 19.0 * fleets.size())
-	var safe := get_viewport_rect().grow(-radius - 53.0)
-	var center := point.clamp(safe.position, safe.end) if safe.has_area() else get_viewport_rect().get_center()
+	if fleets.is_empty():
+		return
+	if not battle.rig.overview or battle.rig.detail_blend > 0.001:
+		battle.toast("화면 전환이 끝난 뒤 함대를 선택하세요")
+		return
+	var viewport := get_viewport_rect()
+	for fleet in fleets:
+		choice_positions[fleet.id] = point
+	var max_extent := 26.0
+	for fleet in fleets:
+		var area: Rect2 = battle.sector_overlay.fleet_area(fleet)
+		max_extent = maxf(max_extent, area.size.max(Vector2(52, 45)).length() * 0.5)
+	var radius := 0.0 if fleets.size() == 1 else maxf(76.0, (max_extent + 4.0) / sin(PI / fleets.size()))
+	var safe := viewport.grow(-radius - max_extent)
+	if not safe.has_area():
+		close_fleet_choices()
+		battle.toast("함대 선택 공간이 부족합니다. 화면을 축소하세요")
+		return
+	var preferred := point.clamp(safe.position, safe.end)
+	var centers: Array[Vector2] = [preferred, safe.get_center()]
+	var step := 16.0
+	var y := safe.position.y
+	while y <= safe.end.y:
+		var x := safe.position.x
+		while x <= safe.end.x:
+			centers.append(Vector2(x, y))
+			x += step
+		y += step
+	centers.sort_custom(func(a: Vector2, b: Vector2): return a.distance_squared_to(point) < b.distance_squared_to(point))
+	var blocked := _choice_hud_rects()
+	var rects: Array[Rect2] = []
+	var found := false
+	for center: Vector2 in centers:
+		var candidate := _choice_layout(fleets, center, radius, viewport, blocked)
+		if candidate.size() == fleets.size():
+			rects = candidate
+			found = true
+			break
+	if not found:
+		close_fleet_choices()
+		battle.toast("함대 선택 공간이 부족합니다. 화면을 축소하세요")
+		return
 	for i in fleets.size():
 		var fleet = fleets[i]
 		var choice := Button.new()
@@ -219,12 +307,13 @@ func show_fleet_choices(fleets: Array, point: Vector2, choose_fleet: Callable) -
 		choice.self_modulate = Color.TRANSPARENT
 		choice.focus_mode = Control.FOCUS_NONE
 		choice_layer.add_child(choice)
-		choice_positions[fleet.id] = center + Vector2.from_angle(TAU * i / fleets.size()) * radius
-		choice.size = Vector2(52, 45)
-		choice.position = choice_positions[fleet.id] - choice.size * 0.5
+		choice.size = rects[i].size
+		choice.position = rects[i].position
 		choice.pressed.connect(func():
+			var valid := _choice_fleet_valid(fleet.id)
 			close_fleet_choices()
-			choose_fleet.call(fleet))
+			if valid:
+				choose_fleet.call(fleet))
 
 func open_context(fleet: BattleViewModel.FleetView, point := Vector2.INF) -> void:
 	context_fleet = fleet
@@ -275,6 +364,33 @@ func close_context() -> void:
 	context_fleet = null
 	context_panel.hide()
 
+func _choice_fleet_valid(id: int) -> bool:
+	var fleet = battle.by_id(id)
+	if fleet == null or fleet.dead or fleet.contact not in ["", "confirmed"]:
+		return false
+	var state: FleetState = battle.sim.st.by_id(id)
+	return state != null and not battle.sim._retreating(state)
+
+func _validate_fleet_choices() -> void:
+	if choice_positions.is_empty():
+		return
+	if not battle.rig.overview or battle.rig.detail_blend > 0.001:
+		close_fleet_choices()
+		return
+	var blocked := _choice_hud_rects()
+	for id in choice_positions:
+		if not _choice_fleet_valid(id):
+			close_fleet_choices()
+			return
+		var choice := choice_layer.get_node_or_null("FleetChoice%d" % id) as Control
+		if choice == null:
+			close_fleet_choices()
+			return
+		for hud_rect: Rect2 in blocked:
+			if choice.get_global_rect().intersects(hud_rect):
+				close_fleet_choices()
+				return
+
 func close_fleet_choices() -> void:
 	choice_positions.clear()
 	for child in choice_layer.get_children():
@@ -293,6 +409,7 @@ func _process(delta: float) -> void:
 		close_fleet_choices()
 		close_context()
 		return
+	_validate_fleet_choices()
 	var selection: Array = battle.my_sel()
 	if context_panel.visible:
 		if not _context_target_available() or (context_actions.visible and not _context_can_command()):
@@ -340,6 +457,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event.ctrl_pressed or event.meta_pressed:
 		return
+	if event.keycode in [KEY_1, KEY_HOME, KEY_2, KEY_3, KEY_4]:
+		close_fleet_choices()
 	match event.keycode:
 		KEY_1, KEY_HOME:
 			battle.show_sector_extent()
@@ -361,6 +480,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _zoom_map(point: Vector2, factor: float) -> void:
+	close_fleet_choices()
 	battle._zoom(point, factor)
 	var boundary: float = battle.rig.zoom_for_span(battle.rig.TILT_SPAN)
 	if factor < 1.0 and battle.rig.overview and battle.cam_z <= boundary:
@@ -375,7 +495,7 @@ func _zoom_map(point: Vector2, factor: float) -> void:
 			battle.focus_sector_fleet(selection.back())
 
 func _over_hud(point: Vector2) -> bool:
-	if get_global_rect().has_point(point) or (context_panel.visible and context_panel.get_global_rect().has_point(point)):
+	if get_global_rect().has_point(point) or (order_row.visible and order_row.get_global_rect().has_point(point)) or (context_panel.visible and context_panel.get_global_rect().has_point(point)):
 		return true
 	if battle.presentation == null or battle.presentation.hud == null:
 		return false

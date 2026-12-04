@@ -25,6 +25,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	if battle == null or battle.G.state != "play" or e.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
+		if battle.has_method("sector_select_at") and battle.sector_overlay.offscreen_fleet_at(e.position) != null and not (battle.has_method("sector_facility_context_at") and battle.sector_facility_context_at(e.position)):
+			get_viewport().set_input_as_handled()
+			return
 		var context: bool = battle.has_method("sector_right_click") and battle._hit_fleet(e.position) != null
 		if battle.has_method("sector_facility_context_at") and battle.sector_facility_context_at(e.position):
 			context = true

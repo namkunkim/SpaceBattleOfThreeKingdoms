@@ -31,6 +31,11 @@ const HUD_FLEET_LABEL_GAP := 6.0
 const ENEMY_CLUSTER_DISTANCE := 78.0
 const MOVE_INK := Color("#82f0ef")
 const FACING_INK := Color("#ffe2a2")
+var _offscreen_fleet_labels := {}
+var _route_label_obstacles: Array[Rect2] = []
+var _route_waypoint_cache := {}
+var _route_cache_tick := -1
+var _route_cache_terrain: BattleTerrain = null
 var _hud_fleet_labels: Dictionary[int, Rect2] = {}
 var _range_labels: Array[Dictionary] = []
 
@@ -195,6 +200,7 @@ func _update_spatial_fire() -> void:
 
 func _draw() -> void:
 	_hud_fleet_labels.clear()
+	_offscreen_fleet_labels.clear()
 	_range_labels.clear()
 	if battle.G.get("state") not in ["play", "pause", "end"]:
 		return
@@ -208,7 +214,7 @@ func _draw() -> void:
 			for fleet: BattleViewModel.FleetView in selection:
 				_draw_selected_ranges(fleet)
 	for fleet in battle.fleets:
-		if not fleet.dead and fleet.contact in ["", "confirmed"] and not battle.camera.is_position_behind(battle.w3(fleet.pos)):
+		if not fleet.dead and fleet.contact in ["", "confirmed"] and (battle.sector_controls.choice_positions.has(fleet.id) or not battle.camera.is_position_behind(battle.w3(fleet.pos))):
 			_draw_fleet(fleet)
 	if not battle.hud_hidden:
 		var site: String = battle.sector_highlighted_site()
@@ -229,6 +235,8 @@ func _draw() -> void:
 	if _tactical_map_active() and not battle.hud_hidden:
 		_draw_compact_map_labels(_draw_hud_fleet_labels())
 		_draw_move_pulse()
+	elif not battle.rig.overview and not battle.hud_hidden:
+		_draw_hud_fleet_labels(true)
 
 func _draw_operation_areas() -> void:
 	if battle.sim == null:
@@ -572,8 +580,7 @@ func fleet_area(fleet: BattleViewModel.FleetView) -> Rect2:
 	var roster: int = battle.rig.roster_count()
 	var scale := _map_marker_scale(roster)
 	if battle.sector_controls != null and battle.sector_controls.choice_positions.has(fleet.id):
-		scale = minf(battle.rig.marker_scale(), 0.45)
-		roster = 0
+		scale = minf(scale, 46.0 / fleet_marker.marker_radius(1.0, roster))
 	var radius := fleet_marker.marker_radius(scale, roster)
 	if opacity > 0.02:
 		return Rect2(center - Vector2.ONE * (radius + 5), Vector2.ONE * (radius * 2 + 10))
@@ -581,7 +588,7 @@ func fleet_area(fleet: BattleViewModel.FleetView) -> Rect2:
 	return renderer.fleet_screen_area(fleet.id, battle.camera, center) if renderer != null else Rect2(center - Vector2.ONE * 10, Vector2.ONE * 20)
 
 func hud_fleet_at(point: Vector2) -> Variant:
-	if not battle.rig.overview or battle.rig.detail_blend > 0.001 or battle.hud_hidden:
+	if battle.hud_hidden:
 		return null
 	for id in _hud_fleet_labels:
 		if _hud_fleet_labels[id].has_point(point):
@@ -590,7 +597,78 @@ func hud_fleet_at(point: Vector2) -> Variant:
 				return fleet
 	return null
 
-func _draw_hud_fleet_labels() -> Array[Rect2]:
+func offscreen_fleet_at(point: Vector2) -> Variant:
+	for id in _offscreen_fleet_labels:
+		if _offscreen_fleet_labels[id].has_point(point):
+			return battle.by_id(id)
+	return null
+
+func _clip_route_segment(a: Vector2, b: Vector2, bounds: Rect2) -> Array[Vector2]:
+	var d := b - a
+	var low := 0.0
+	var high := 1.0
+	for edge in [[-d.x, a.x - bounds.position.x], [d.x, bounds.end.x - a.x], [-d.y, a.y - bounds.position.y], [d.y, bounds.end.y - a.y]]:
+		var p: float = edge[0]
+		var q: float = edge[1]
+		if is_zero_approx(p):
+			if q < 0.0:
+				return []
+		else:
+			var t := q / p
+			if p < 0.0:
+				low = maxf(low, t)
+			else:
+				high = minf(high, t)
+			if low > high:
+				return []
+	return [a + low * d, a + high * d]
+func _display_route_waypoint(fleet: BattleViewModel.FleetView) -> Vector2:
+	if battle.rig.overview or battle.sim.terrain == null:
+		return fleet.move_to
+	if _route_cache_terrain != battle.sim.terrain or _route_cache_tick != battle.sim.st.tick:
+		_route_cache_terrain = battle.sim.terrain
+		_route_cache_tick = battle.sim.st.tick
+		_route_waypoint_cache.clear()
+	var state: FleetState = battle.sim.st.by_id(fleet.id)
+	if state == null or not state.has_move:
+		return Vector2.INF
+	var cached: Dictionary = _route_waypoint_cache.get(fleet.id, {})
+	if cached.is_empty() or cached.pos != state.pos or cached.destination != state.move_to:
+		cached = {"pos": state.pos, "destination": state.move_to,
+			"waypoint": battle.sim.terrain.next_waypoint(state.pos, state.move_to)}
+		_route_waypoint_cache[fleet.id] = cached
+	return cached.waypoint
+func _selected_route_obstacles() -> Array[Rect2]:
+	var occupied: Array[Rect2] = []
+	for fleet in battle.my_sel():
+		if fleet.dead or not fleet.has_move:
+			continue
+		var waypoint := _display_route_waypoint(fleet)
+		if not waypoint.is_finite():
+			continue
+		var points: Array[Vector2] = [battle.w2s(fleet.pos), battle.w2s(waypoint)]
+		var state = battle.sim.st.by_id(fleet.id)
+		if state != null and battle.rig.overview:
+			for via_point: Vector2 in state.route:
+				points.append(battle.w2s(via_point))
+		if fleet.face_set and not points.is_empty():
+			var endpoint: Vector2 = battle.w2s(fleet.move_to)
+			occupied.append(Rect2(endpoint - Vector2.ONE * 34.0, Vector2.ONE * 68.0))
+		for i in range(1, points.size()):
+			var clipped := _clip_route_segment(points[i - 1], points[i], get_viewport_rect().grow(16.0))
+			if clipped.is_empty():
+				continue
+			var a: Vector2 = clipped[0]
+			var b: Vector2 = clipped[1]
+			var steps := maxi(1, ceili(a.distance_to(b) / 48.0))
+			for j in steps:
+				var p := a.lerp(b, float(j) / steps)
+				var q := a.lerp(b, float(j + 1) / steps)
+				var segment := Rect2(p, Vector2.ZERO).expand(q).grow(8.0)
+				if get_viewport_rect().intersects(segment):
+					occupied.append(segment.intersection(get_viewport_rect()))
+	return occupied
+func _draw_hud_fleet_labels(selected_only := false) -> Array[Rect2]:
 	var deck = battle.presentation.hud
 	var right_panels: Array = [deck.sys_bar.get_parent(), deck.objectives, deck.cmd_panel,
 		deck.strip, deck.supply_menu, deck.multi_btn]
@@ -598,17 +676,40 @@ func _draw_hud_fleet_labels() -> Array[Rect2]:
 	var right_rects := _visible_hud_rects(right_panels)
 	var occupied := right_rects.duplicate()
 	var other_rects := _visible_hud_rects([deck.top_bar, deck.cp_bar, deck.info, deck.radar, deck.undo_bar,
-		battle.sector_controls, battle.sector_controls.context_panel])
+		battle.sector_controls, battle.sector_controls.context_panel, battle.sector_controls.order_row])
 	occupied.append_array(other_rects)
+	occupied.append_array(battle.view3d.operation_site_hit_rects())
+	_route_label_obstacles = _selected_route_obstacles()
 	var occluded: Array[BattleViewModel.FleetView] = []
 	var viewport := get_viewport_rect()
 	for fleet: BattleViewModel.FleetView in battle.fleets:
-		if fleet.dead or fleet.contact not in ["", "confirmed"]:
+		if not fleet.dead and fleet.contact in ["", "confirmed"] and (battle.rig.overview or not battle.camera.is_position_behind(battle.w3(fleet.pos))):
+			var marker := fleet_area(fleet)
+			if viewport.has_point(marker.get_center()):
+				occupied.append(marker)
+	for fleet: BattleViewModel.FleetView in battle.fleets:
+		if fleet.dead or fleet.contact not in ["", "confirmed"] or (not battle.rig.overview and battle.camera.is_position_behind(battle.w3(fleet.pos))):
 			continue
 		var area := fleet_area(fleet)
-		if not viewport.has_point(area.get_center()):
-			continue
 		var selected: bool = battle.selected.has(fleet) or battle.inspect == fleet
+		if selected_only and not selected:
+			continue
+		if not viewport.has_point(area.get_center()):
+			if selected and fleet.side == 0:
+				var start := Rect2(area.get_center().clamp(viewport.position, viewport.end) - HUD_FLEET_LABEL_SIZE * 0.5, HUD_FLEET_LABEL_SIZE)
+				var label := _find_free_hud_fleet_label(start, occupied, viewport)
+				if label.has_area():
+					occupied.append(label)
+					_offscreen_fleet_labels[fleet.id] = label
+					var ink := fleet_marker.tint(fleet).lightened(0.2)
+					draw_rect(label, Color("#101a24"))
+					draw_rect(label, ink, false, 1.0)
+					var direction := (area.get_center() - label.get_center()).normalized()
+					var arrow := label.position + Vector2(12.0, label.size.y * 0.5)
+					var cross := direction.orthogonal() * 3.5
+					draw_colored_polygon(PackedVector2Array([arrow + direction * 5.0, arrow - direction * 3.0 + cross, arrow - direction * 3.0 - cross]), ink)
+					draw_string(fleet_marker.label_font, label.position + Vector2(22.0, 16.0), fleet.fname, HORIZONTAL_ALIGNMENT_LEFT, label.size.x - 26.0, 13, ink)
+			continue
 		if right_rects.any(func(rect): return rect.has_point(area.get_center())) or (selected
 				and other_rects.any(func(rect): return rect.has_point(area.get_center()))):
 			occluded.append(fleet)
@@ -680,7 +781,7 @@ func _draw_range_map_label(entry: Dictionary, occupied: Array[Rect2], viewport: 
 	var start := Rect2(anchors[0] - label_size * 0.5, label_size)
 	for anchor in anchors:
 		var frame := Rect2(anchor - label_size * 0.5, label_size)
-		if safe.encloses(frame) and not occupied.any(func(rect): return frame.grow(HUD_FLEET_LABEL_GAP).intersects(rect)):
+		if safe.encloses(frame) and not occupied.any(func(rect): return frame.grow(HUD_FLEET_LABEL_GAP).intersects(rect)) and not _route_label_obstacles.any(func(rect): return frame.grow(HUD_FLEET_LABEL_GAP).intersects(rect)):
 			_draw_range_label_frame(entry.text, frame, entry.ink)
 			occupied.append(frame)
 			return
@@ -754,12 +855,20 @@ func _find_free_hud_fleet_label(start: Rect2, occupied: Array[Rect2], viewport: 
 		return Rect2()
 	var origin := start.position.clamp(safe.position, limit)
 	var preferred := Rect2(origin, start.size)
-	if not occupied.any(func(rect): return preferred.grow(HUD_FLEET_LABEL_GAP).intersects(rect)):
+	if not occupied.any(func(rect): return preferred.grow(HUD_FLEET_LABEL_GAP).intersects(rect)) and not _route_label_obstacles.any(func(rect): return preferred.grow(HUD_FLEET_LABEL_GAP).intersects(rect)):
 		return preferred
 	# The closest legal panel lies at the original row/column or touches an obstacle's clearance.
 	var columns: Array[float] = [origin.x, safe.position.x, limit.x]
 	var rows: Array[float] = [origin.y, safe.position.y, limit.y]
 	for rect in occupied:
+		var clearance := rect.grow(HUD_FLEET_LABEL_GAP)
+		columns.append(clampf(clearance.position.x - start.size.x, safe.position.x, limit.x))
+		columns.append(clampf(clearance.end.x, safe.position.x, limit.x))
+		rows.append(clampf(clearance.position.y - start.size.y, safe.position.y, limit.y))
+		rows.append(clampf(clearance.end.y, safe.position.y, limit.y))
+	for rect in _route_label_obstacles:
+		if not rect.intersects(preferred.grow(100.0)):
+			continue
 		var clearance := rect.grow(HUD_FLEET_LABEL_GAP)
 		columns.append(clampf(clearance.position.x - start.size.x, safe.position.x, limit.x))
 		columns.append(clampf(clearance.end.x, safe.position.x, limit.x))
@@ -777,15 +886,17 @@ func _find_free_hud_fleet_label(start: Rect2, occupied: Array[Rect2], viewport: 
 			var distance := candidate.position.distance_squared_to(origin)
 			if distance >= best_distance:
 				break
-			if not occupied.any(func(rect): return candidate.grow(HUD_FLEET_LABEL_GAP).intersects(rect)):
+			if not occupied.any(func(rect): return candidate.grow(HUD_FLEET_LABEL_GAP).intersects(rect)) and not _route_label_obstacles.any(func(rect): return candidate.grow(HUD_FLEET_LABEL_GAP).intersects(rect)):
 				best = candidate
 				best_distance = distance
 	return best
 
 func _draw_fleet(fleet: BattleViewModel.FleetView) -> void:
 	var center: Vector2 = battle.w2s(fleet.pos)
-	if not get_viewport_rect().grow(180.0).has_point(center) or battle.presentation == null:
+	var choice_center: Vector2 = battle.sector_controls.choice_positions.get(fleet.id, center)
+	if battle.presentation == null:
 		return
+	var marker_visible := get_viewport_rect().grow(180.0).has_point(choice_center)
 	var selected: bool = battle.selected.has(fleet) or battle.inspect == fleet
 	var renderer = battle.presentation.renderer
 	var blend: float = battle.rig.detail_blend
@@ -793,16 +904,18 @@ func _draw_fleet(fleet: BattleViewModel.FleetView) -> void:
 	var ink := fleet_marker.tint(fleet)
 	if fleet.has_move and selected:
 		var destination: Vector2 = battle.w2s(fleet.move_to)
-		var highlight := _tactical_map_active() and fleet.side == 0
+		var waypoint := _display_route_waypoint(fleet)
+		var path_end: Vector2 = battle.w2s(waypoint) if waypoint.is_finite() else center
+		var highlight := fleet.side == 0
 		var route_ink := MOVE_INK if highlight else ink
-		_draw_move_segment(center, destination, route_ink, highlight)
+		_draw_move_segment(center, path_end, route_ink, highlight)
 		var world_destination := fleet.move_to
 		if _tactical_map_active() and fleet.side == 0:
-			for waypoint: Vector2 in battle.sim.st.by_id(fleet.id).route:
-				var next: Vector2 = battle.w2s(waypoint)
-				_draw_move_segment(destination, next, route_ink, highlight)
-				destination = next
-				world_destination = waypoint
+			for via_point: Vector2 in battle.sim.st.by_id(fleet.id).route:
+				var next_point: Vector2 = battle.w2s(via_point)
+				_draw_move_segment(destination, next_point, route_ink, highlight)
+				destination = next_point
+				world_destination = via_point
 		if highlight:
 			draw_circle(destination, 5.5, Color("#081722"), false, 4.5, true)
 		draw_circle(destination, 5.5 if highlight else 4.0, route_ink, false, 1.8 if highlight else 1.2, true)
@@ -812,13 +925,14 @@ func _draw_fleet(fleet: BattleViewModel.FleetView) -> void:
 			draw_line(destination + axis * 8.0, tip - axis * 3.0, FACING_INK, 2.1, true)
 			draw_colored_polygon(PackedVector2Array([tip, tip - axis * 9.0 + axis.orthogonal() * 4.5,
 				tip - axis * 9.0 - axis.orthogonal() * 4.5]), FACING_INK)
+	if not marker_visible:
+		return
 	if opacity > 0.02:
 		var roster: int = battle.rig.roster_count()
 		var scale := _map_marker_scale(roster)
 		if battle.sector_controls != null and battle.sector_controls.choice_positions.has(fleet.id):
 			center = battle.sector_controls.choice_positions[fleet.id]
-			scale = minf(battle.rig.marker_scale(), 0.45)
-			roster = 0
+			scale = minf(scale, 46.0 / fleet_marker.marker_radius(1.0, roster))
 		fleet_marker.draw(self, fleet, center, scale, opacity, roster, renderer, selected, not _tactical_map_active() or battle.hud_hidden)
 	if blend > 0.42:
 		var area: Rect2 = renderer.fleet_screen_area(fleet.id, battle.camera, center)
@@ -832,6 +946,11 @@ func _draw_fleet(fleet: BattleViewModel.FleetView) -> void:
 			fleet_marker.draw_label(self, caption, Vector2(area.get_center().x, area.end.y + 12), ink)
 
 func _draw_move_segment(start: Vector2, finish: Vector2, ink: Color, highlight: bool) -> void:
+	var clipped := _clip_route_segment(start, finish, get_viewport_rect().grow(8.0))
+	if clipped.is_empty():
+		return
+	start = clipped[0]
+	finish = clipped[1]
 	if start.distance_squared_to(finish) < 1.0:
 		return
 	if highlight:
