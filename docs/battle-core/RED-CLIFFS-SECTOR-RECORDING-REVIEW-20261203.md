@@ -74,3 +74,9 @@
 - 솔 직접 코드 리뷰에서 근평면 클리핑, 시설 입력 우선순위, 지형 교체 시 캐시 무효화를 확인했고 새 병합 차단 결함은 없었다. 근평면을 가로지르는 시설 주변에서 표식이 유지되는지와 시설 영역과 모든 라벨·후보의 불교차는 추가 검증이 필요하다.
 - 최신 headless 회귀: sector_retreat_latest_review, sector_flag_route_latest_review, red_cliffs_campaign_logistics, red_cliffs_operation_runtime, red_cliffs_sector_route 모두 종료 0.
 - 동기화 전 작업은 stash `66f8ff540be57b1223be94590be179e051e5c68e`에 보존되어 있으며, 이식되지 않은 미추적 자료·기존 테스트와 전체 전투 리플레이는 후속 검토 대상이다. 생성된 import/UID 파일은 병합 대상에서 제외한다.
+
+## 원격 브랜치 반영 (2026-12-04)
+
+- 구현·검증 커밋 `88a9fcb5`를 원격 `codex/main_poc_integration`에 fast-forward 반영했다. 원격 `main`은 변경하지 않았다.
+- 시설 클릭 시험은 제품의 `begin_battle()`을 사용해 이전 입력 차단 fixture를 수정했고, 1280×720에서 2D·3D 시설 팝업과 명령 0건을 확인했다.
+- 별도 근평면 관통 표시 테스트, 모든 시설과 함대 라벨·선택 후보 불교차, 전체 교전 리플레이 및 stash에 남은 이전 작업은 미완료다.
