@@ -28,6 +28,12 @@ func _frames(count: int = 2) -> void:
 	for i in count:
 		await process_frame
 
+func _wait_for_sector() -> void:
+	var deadline := Time.get_ticks_msec() + 30000
+	while (not is_instance_valid(current_scene) or current_scene.scene_file_path != SECTOR) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	await _frames(2)
+
 func _capture(file: String) -> void:
 	if capture_directory.is_empty() or DisplayServer.get_name() == "headless":
 		return
@@ -76,7 +82,7 @@ func _run() -> void:
 		return
 	await _capture("01-home-menu")
 	_click(menu.get_global_rect().get_center())
-	await _frames(8)
+	await _wait_for_sector()
 	var battle = current_scene
 	if not _check(battle.scene_file_path == SECTOR and battle.sim != null, "mouse click opens sector scene"):
 		quit(1)
@@ -580,7 +586,7 @@ func _run() -> void:
 	menu = _find_button(current_scene, "적벽대전 3D")
 	if menu:
 		menu.pressed.emit()
-		await _frames(7)
+		await _wait_for_sector()
 	if _check(current_scene.scene_file_path == SECTOR and current_scene.G.state == "brief" and current_scene.selected.is_empty(), "home re-entry starts a fresh battle"):
 		await _capture("17-reentry")
 		_capture_result(current_scene)

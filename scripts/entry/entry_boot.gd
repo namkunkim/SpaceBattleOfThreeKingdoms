@@ -4,6 +4,7 @@ const Entry := preload("res://scenes/entry/NewEntry.tscn")
 const V2_SCENE := "res://scenes/entry/RedCliffsV2.tscn"
 const LANTERN_SLOT_SCRIPT := "res://scripts/lantern_escort/public_slot.gd"
 const LANTERN_RESTORE := "--lantern-restore-slot"
+const RED_CLIFFS_3D_SCENE := "res://scenes/RedCliffsSectorBattle.tscn"
 const OPEN_JUMP_SCENE := "res://scenes/campaign/OpenJumpBattle3D.tscn"
 @export var force_menu := false
 static var _v2_cli_routed := false
@@ -11,6 +12,11 @@ var screen: Control
 var _route_error: VBoxContainer
 var _route_retry: Button
 var _route_target := ""
+var _battle_scene: PackedScene
+var _battle_loading := false
+var _battle_enter_requested := false
+var _battle_loading_layer: CanvasLayer
+var _battle_loading_label: Label
 
 func _ready() -> void:
 	_boot.call_deferred()
@@ -50,6 +56,7 @@ func _boot() -> void:
 	screen.continuation_requested.connect(_continue)
 	add_child(screen)
 	if returning: screen.restore_prepared_entry()
+	_prefetch_battle.call_deferred()
 
 func _route(path: String) -> void:
 	var error := get_tree().change_scene_to_file(path)
@@ -96,9 +103,71 @@ func _open_jump() -> void:
 		screen.campaign_rejected("열린 도약로 전장에 들어가지 못했습니다. 다시 시도해 주세요.")
 
 
+func _prefetch_battle() -> void:
+	if _battle_scene != null or _battle_loading:
+		return
+	var error := ResourceLoader.load_threaded_request(RED_CLIFFS_3D_SCENE)
+	if error == OK:
+		_battle_loading = true
+	elif _battle_enter_requested:
+		_battle_load_failed()
+
+
+func _process(_delta: float) -> void:
+	if not _battle_loading:
+		return
+	var progress := []
+	var state := ResourceLoader.load_threaded_get_status(RED_CLIFFS_3D_SCENE, progress)
+	if _battle_enter_requested and is_instance_valid(_battle_loading_label) and not progress.is_empty():
+		_battle_loading_label.text = "적벽대전 3D 전장을 준비하는 중… %d%%" % roundi(float(progress[0]) * 100.0)
+	if state == ResourceLoader.THREAD_LOAD_LOADED:
+		_battle_scene = ResourceLoader.load_threaded_get(RED_CLIFFS_3D_SCENE) as PackedScene
+		_battle_loading = false
+		if _battle_scene == null:
+			_battle_load_failed()
+		elif _battle_enter_requested:
+			_enter_battle.call_deferred()
+	elif state == ResourceLoader.THREAD_LOAD_FAILED or state == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		_battle_loading = false
+		if _battle_enter_requested:
+			_battle_load_failed()
+
+
 func _open_red_cliffs_3d() -> void:
-	if get_tree().change_scene_to_file("res://scenes/RedCliffsSectorBattle.tscn") != OK:
-		screen.campaign_rejected("적벽대전 3D 전장에 들어가지 못했습니다.")
+	if _battle_enter_requested:
+		return
+	_battle_enter_requested = true
+	if _battle_scene != null:
+		_enter_battle()
+		return
+	_battle_loading_layer = CanvasLayer.new()
+	_battle_loading_layer.layer = 100
+	add_child(_battle_loading_layer)
+	var background := ColorRect.new()
+	background.color = Color(0.025, 0.04, 0.07, 0.96)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	background.mouse_filter = Control.MOUSE_FILTER_STOP
+	_battle_loading_layer.add_child(background)
+	_battle_loading_label = Label.new()
+	_battle_loading_label.text = "적벽대전 3D 전장을 준비하는 중…"
+	_battle_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_battle_loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_battle_loading_label.add_theme_font_size_override("font_size", 26)
+	_battle_loading_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	background.add_child(_battle_loading_label)
+	_prefetch_battle()
+
+
+func _enter_battle() -> void:
+	if get_tree().change_scene_to_packed(_battle_scene) != OK:
+		_battle_load_failed()
+
+
+func _battle_load_failed() -> void:
+	_battle_enter_requested = false
+	if is_instance_valid(_battle_loading_layer):
+		_battle_loading_layer.queue_free()
+	screen.campaign_rejected("적벽대전 3D 전장에 들어가지 못했습니다. 다시 시도해 주세요.")
 
 
 func _open_red_cliffs_defense() -> void:

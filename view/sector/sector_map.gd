@@ -45,7 +45,7 @@ static var _layout := {}
 var random := RandomNumberGenerator.new()
 var coverage := FastNoiseLite.new()
 var strands := FastNoiseLite.new()
-var gas: ImageTexture
+var gas: Texture2D = preload("res://assets/sector_gas.png")
 var _minimap: ImageTexture
 var stars := PackedVector2Array()
 var stones: Array[Dictionary] = []
@@ -207,8 +207,6 @@ func generate_map() -> void:
 	stars = layout.stars
 	stones.assign(layout.stones.duplicate(true))
 	systems.assign(layout.systems.duplicate(true))
-	build_gas()
-
 
 func _generate_layout() -> void:
 	_configure_density()
@@ -282,6 +280,8 @@ func random_point() -> Vector2:
 	return Vector2(random.randf_range(MAP.position.x, MAP.end.x),
 		random.randf_range(MAP.position.y, MAP.end.y))
 
+
+# Offline generator for refreshing the baked texture; never called during map initialization.
 func build_gas() -> void:
 	var dimensions := Vector2i(1728, 1134)
 	var image := Image.create_empty(dimensions.x, dimensions.y, false, Image.FORMAT_RGBA8)
@@ -308,7 +308,6 @@ func build_gas() -> void:
 			tint.a = alpha
 			image.set_pixel(x, y, tint)
 	gas = ImageTexture.create_from_image(image)
-
 func set_operation_site_owner(site: String, owner: int) -> void:
 	operation_site_owners[site] = owner
 	queue_redraw()
