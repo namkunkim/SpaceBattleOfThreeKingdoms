@@ -760,10 +760,9 @@ func _follow(v: FleetVis, sq: Dictionary, dt: float) -> void:
 		mm.set_instance_transform(s.idx, _xform_cs(s, c, sn))
 		s.trail += (smoothstep(MOVE_EPS, 2.5, s.vel.length()) - s.trail) * 0.3
 		maxtr = maxf(maxtr, s.trail)
-		var visible_trail := s.trail if s.trail > 0.02 else 0.0
-		if absf(visible_trail - s.trail_sent) > 0.02:
-			s.trail_sent = visible_trail
-			mm.set_instance_custom_data(s.idx, Color(visible_trail, 0.0, 0.0, 0.0))
+		if absf(s.trail - s.trail_sent) > 0.02:
+			s.trail_sent = s.trail
+			mm.set_instance_custom_data(s.idx, Color(s.trail, 0.0, 0.0, 0.0))
 		# 엔진광은 선미(전방의 반대)에: 전방 = (-cos yaw, 0, sin yaw)
 		gl.set_instance_transform(gi, Transform3D(Basis.from_scale(Vector3.ONE * s.gsz), s.pos + Vector3(c, 0.0, -sn) * (s.half_len * 0.98)))
 	v.rest = v.rest + 1 if (maxerr < 0.0004 and maxtr < 0.02 and maxyaw < 0.002) else 0

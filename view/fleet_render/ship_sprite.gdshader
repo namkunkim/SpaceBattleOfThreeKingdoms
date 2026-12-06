@@ -9,7 +9,6 @@ uniform vec3 rim_color : source_color = vec3(0.62, 0.9, 1.0);
 uniform float fat = 1.0;   // 폭 배율 미세 조정(0.5~1.0)
 uniform int kind = 0;
 uniform sampler2D ship_tex : source_color, filter_linear;   // 보고서 v2.5 함선 이미지 (RGBA, 알파 = 선체)
-uniform bool trail_only = false;
 uniform bool use_tex = false;                                 // false면 아래 kind별 수식 실루엣(대체)
 uniform float detail : hint_range(0.0, 1.0) = 0.0;   // 확대할수록 1: 판 이음선, 안쪽 윤곽, 함교 창, 엔진 노즐, 포탑 고리가 나타난다
 
@@ -57,8 +56,8 @@ float hull(int k, float p) {
 }
 
 void fragment() {
-	vec2 suv = vec2(trail_only ? mix(1.0, PLANE_K, UV.x) : UV.x * PLANE_K, UV.y);
-	if (trail_only || suv.x > 1.0) {   // 선미 항적: 가늘고 밝은 선이 뒤로 갈수록 옅어진다
+	vec2 suv = vec2(UV.x * PLANE_K, UV.y);
+	if (suv.x > 1.0) {   // 선미 항적: 가늘고 밝은 선이 뒤로 갈수록 옅어진다
 		float tl = (suv.x - 1.0) / (PLANE_K - 1.0);
 		float w = 0.3 * (1.0 - tl) + 0.02;
 		float a = (1.0 - smoothstep(w * 0.4, w, abs(suv.y * 2.0 - 1.0))) * pow(1.0 - tl, 1.6) * spd;
