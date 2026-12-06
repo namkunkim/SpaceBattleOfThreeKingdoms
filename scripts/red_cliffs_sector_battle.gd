@@ -43,6 +43,8 @@ func _ready() -> void:
 		logistics_popup = LogisticsPopup.new()
 		layer.add_child(logistics_popup)
 		logistics_popup.setup(self)
+	get_viewport().size_changed.connect(_resize_sector_viewport)
+	_resize_sector_viewport()
 
 func _new_battle_sim(seed_id: int, profile: Dictionary) -> BattleSim:
 	if not profile.get("rules", {}).is_empty() and profile.has("combat"):
@@ -132,15 +134,18 @@ func campaign_menu_label() -> String:
 func return_to_entry() -> Error:
 	return get_tree().change_scene_to_file("res://scenes/entry/EntryBoot.tscn")
 
-func _process(delta: float) -> void:
+func _resize_sector_viewport() -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
-	if viewport_size != vsize and viewport_size.x > 0.0 and viewport_size.y > 0.0:
-		var was_full: bool = is_equal_approx(rig.cam_z, rig.overview_zoom())
-		var zoom: float = rig.cam_z * vsize.y / viewport_size.y
-		vsize = viewport_size
-		rig.vsize = viewport_size
-		rig.cam_z = rig.overview_zoom() if was_full else zoom
-		rig.clamp_cam()
+	if viewport_size == vsize or viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return
+	var was_full: bool = is_equal_approx(rig.cam_z, rig.overview_zoom())
+	var zoom: float = rig.cam_z * vsize.y / viewport_size.y
+	vsize = viewport_size
+	rig.vsize = viewport_size
+	rig.cam_z = rig.overview_zoom() if was_full else zoom
+	rig.clamp_cam()
+
+func _process(delta: float) -> void:
 	super._process(delta)
 	if is_instance_valid(logistics_popup) and logistics_popup.visible:
 		_logistics_refresh_s -= delta
@@ -433,36 +438,26 @@ func issue_sector_move(target: Vector2, selection: Array, strafe := false, facin
 	var ids := selection.map(func(f): return f.id)
 	var number := sector_group_number(selection)
 	var offsets := {}
-	var edge: float = sim.R.edge
-	var low := Vector2.ZERO
-	var high := Vector2.ZERO
+
 	if number != 0:
 		var group: Dictionary = sector_groups[number]
 		var direction: float = deg_to_rad(float(facing)) if facing != null else group.heading
 		facing = rad_to_deg(direction)
 		offsets = _sector_group_offsets(number, group.formation, direction)
-		for offset: Vector2 in offsets.values():
-			low = low.min(offset)
-			high = high.max(offset)
-		var minimum := Vector2.ONE * edge - low
-		var maximum := field() - Vector2.ONE * edge - high
-		target = target.clamp(minimum, maximum)
 	else:
 		var origin: Vector2 = sim.st.by_id(selection.back().id).pos
-		var minimum := Vector2.ONE * edge
-		var maximum := field() - minimum
 		for fleet in selection:
-			var offset: Vector2 = sim.st.by_id(fleet.id).pos - origin
-			if (target + offset).clamp(minimum, maximum) != target + offset:
-				toast("함대 이동 지점이 전장 범위를 벗어났습니다")
-				return
-			offsets[str(fleet.id)] = offset
-	if sim.terrain != null:
-		for offset: Vector2 in offsets.values():
-			var destination := target + offset
-			if not sim.terrain.can_traverse(destination, destination):
-				toast("목적지에 통행 금지 구역이 있습니다")
-				return
+			offsets[str(fleet.id)] = sim.st.by_id(fleet.id).pos - origin
+	var minimum := Vector2.ONE * float(sim.R.edge)
+	var maximum := field() - minimum
+	for offset: Vector2 in offsets.values():
+		var destination := target + offset
+		if destination.clamp(minimum, maximum) != destination:
+			toast("함대 이동 지점이 전장 범위를 벗어났습니다")
+			return
+		if sim.terrain != null and not sim.terrain.can_traverse(destination, destination):
+			toast("목적지에 통행 금지 구역이 있습니다")
+			return
 	var args := {"fleet_offsets": offsets, "strafe": strafe}
 	if facing != null:
 		args["facing_deg"] = float(facing)

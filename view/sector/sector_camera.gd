@@ -87,9 +87,14 @@ func focus_world_subject(point: Vector3, span: float) -> void:
 	clamp_cam()
 
 
+func w2s(p: Vector2) -> Vector2:
+	if detail_blend <= 0.001:
+		return (p - cam_pos) / cam_z + vsize * 0.5
+	return super.w2s(p)
+
 func s2w(sp: Vector2) -> Vector2:
 	if detail_blend <= 0.001:
-		return super.s2w(sp)
+		return cam_pos + (sp - vsize * 0.5) * cam_z
 	var origin := camera.project_ray_origin(sp)
 	var ray := camera.project_ray_normal(sp)
 	if absf(ray.y) >= 0.12:

@@ -11,6 +11,7 @@ const SectorMap := preload("res://view/sector/sector_map.gd")
 const SECTOR_MODELS := "res://assets/models/sector_hulls/"
 
 var _sector_models := {}
+var _model_trail: PlaneMesh
 var _lod_camera: Camera3D
 var _lod_half_span := Vector3.ZERO
 
@@ -111,8 +112,26 @@ func _sector_hull(faction: String, hull: int) -> Mesh:
 	for batch: SurfaceTool in batches.values():
 		batch.commit(merged)
 	model.free()
-	_sector_models[key] = merged if merged.get_surface_count() > 0 else null
-	return _sector_models[key]
+	if merged.get_surface_count() == 0:
+		_sector_models[key] = null
+		return null
+	_add_model_trail(merged)
+	_sector_models[key] = merged
+	return merged
+
+func _add_model_trail(mesh: ArrayMesh) -> void:
+	if _model_trail == null:
+		# Model local +X points aft. Use the sprite trail and its per-slot speed.
+		var trail_length := MODEL_LEN * (PLANE_K - 1.0)
+		_model_trail = PlaneMesh.new()
+		_model_trail.size = Vector2(trail_length, SHIP_WIDTH)
+		_model_trail.center_offset.x = (MODEL_LEN + trail_length) * 0.5
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://view/fleet_render/ship_sprite.gdshader")
+		material.set_shader_parameter("trail_only", true)
+		_model_trail.material = material
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _model_trail.get_mesh_arrays())
+	mesh.surface_set_material(mesh.get_surface_count() - 1, _model_trail.material)
 
 func update(dt: float) -> void:
 	var overview := float(src.battle.rig.detail_blend) <= 0.001

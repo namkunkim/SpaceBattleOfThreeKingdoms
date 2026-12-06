@@ -165,6 +165,10 @@ func _run() -> void:
 	lifetime.release(approach)
 	_check_estimated_weapon_order(battle, lifetime, "fighter", "fighter")
 	_check_estimated_weapon_order(battle, lifetime, "missile", "artillery")
+	var detour: BattleSim = battle._prepare_game({}).sim
+	_check_obstacle_detour(detour)
+	lifetime.release(detour)
+
 	var movement: BattleSim = battle._prepare_game({}).sim
 	_check_formation_movement(movement)
 	lifetime.release(movement)
@@ -179,6 +183,19 @@ func _run() -> void:
 	var deck = battle.presentation.hud
 	deck.begin_battle()
 	battle.set_process(false)
+	if "--maximize-in-battle" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
+		var initial_viewport := root.get_visible_rect().size
+		root.mode = Window.MODE_MAXIMIZED
+		for frame in 30:
+			await process_frame
+			if root.get_visible_rect().size != initial_viewport:
+				break
+		_check(root.get_visible_rect().size != initial_viewport, "system maximize resizes the battlefield viewport")
+	await _frames()
+	print("SECTOR_VIEWPORT window=", root.size, " viewport=", root.get_visible_rect().size,
+		" battle=", battle.vsize, " camera=", battle.rig.vsize)
+	_check(battle.vsize == root.get_visible_rect().size and battle.rig.vsize == battle.vsize,
+		"battle and camera use the current viewport while simulation processing is suspended")
 	battle.show_sector_extent()
 	await _frames(5)
 	_check(battle.rig.overview and not battle.cmds.hex_destinations,
@@ -356,6 +373,12 @@ func _run() -> void:
 			var slot: Vector2 = offsets.get(str(member.id), Vector2.INF)
 			return slot.is_finite() and battle.sim.st.by_id(member.id).move_to == BattleRules.quant_v(latest.point + slot))
 		_check(battle.sim.command_log.size() == before_move + 1 and latest.kind == "move" and latest.ids.size() == 2 and actual_slots and absf(angle_difference(deg_to_rad(latest.args.facing_deg), float(battle.sector_groups[3].heading))) < 0.001, "map issues one main move and preserves POC group slots and facing")
+		var accepted_marker: Dictionary = battle.marker.duplicate()
+		var accepted_destinations: Array = [first.move_to, second.move_to]
+		battle.issue_sector_move(Vector2(-900, -900), battle.selected)
+		_check(battle.sim.command_log.size() == before_move + 1 and battle.marker == accepted_marker
+			and [first.move_to, second.move_to] == accepted_destinations,
+			"off-field numbered group move preserves its previous destinations and marker")
 		await _capture("24-group-move")
 		var pending: Array = [first.has_move, second.has_move, first.move_to, second.move_to]
 		battle.set_sector_overview(false)
@@ -471,6 +494,10 @@ func _run() -> void:
 	await _frames(5)
 	var renderer = battle.presentation.renderer
 	_check(not renderer._sector_models.is_empty() and renderer._sector_models.values().all(func(hull): return hull is Mesh), "3D zoom loads the worktree hulls")
+	_check(renderer._sector_models.values().all(func(hull):
+		var trail: ShaderMaterial = hull.surface_get_material(hull.get_surface_count() - 1)
+		return trail != null and trail.get_shader_parameter("trail_only")),
+		"close 3D hull meshes render the same speed-driven trail as the sprites")
 	await _capture("11-3d-hulls")
 	var fleet_visual = renderer.vis[second.id]
 	var model_scale := SectorMap.model_scale(battle.field())
@@ -583,6 +610,7 @@ func _run() -> void:
 		await _frames(7)
 	if _check(current_scene.scene_file_path == SECTOR and current_scene.G.state == "brief" and current_scene.selected.is_empty(), "home re-entry starts a fresh battle"):
 		await _capture("17-reentry")
+		await _check_running_move_views(current_scene)
 		_capture_result(current_scene)
 		await _frames(5)
 		await _capture("29-battle-result")
@@ -590,6 +618,58 @@ func _run() -> void:
 		var audio_release := preload("res://tests/lib/headless_audio_shutdown.gd")
 		_check(await audio_release.release(self, current_scene), "battle audio and scene release")
 	quit(0 if failures == 0 else 1)
+
+func _check_running_move_views(battle: Node) -> void:
+	battle.presentation.hud.guard.enabled = false
+	battle.presentation.hud.begin_battle()
+	battle.set_process(false)
+	battle.show_sector_extent()
+	await _frames()
+	var fleet: BattleViewModel.FleetView = battle.alive(0)[0]
+	var state: FleetState = battle.sim.st.by_id(fleet.id)
+	var start := state.pos
+	battle.selected.assign([fleet])
+	var point := _free_move_point(battle)
+	if not _check(point.is_finite(), "live view switch has a clear movement target"):
+		return
+	_click(point, MOUSE_BUTTON_RIGHT)
+	if not _check(state.has_move, "live view switch starts with an accepted right click"):
+		return
+	var destination := state.move_to
+	var route := state.route.duplicate()
+	for sample in 8:
+		battle.update_sim(0.25)
+		if state.pos != start:
+			break
+	battle.vm.interpolate(0.5)
+	var position_2d := fleet.pos
+	var heading_2d := fleet.heading
+	var area: Rect2 = battle.sector_overlay.fleet_area(fleet)
+	_check(state.pos != start and position_2d.is_equal_approx(fleet.ppos.lerp(fleet.tpos, 0.5))
+		and is_equal_approx(heading_2d, lerp_angle(fleet.pheading, fleet.theading, 0.5))
+		and area.get_center().is_equal_approx(battle.w2s(position_2d)),
+		"moving 2D marker uses the interpolated center and fleet heading")
+	await _capture("78-live-move-2d")
+	battle.show_sector_detail()
+	battle.rig.advance(0.33)
+	await _frames()
+	var sample_3d: Dictionary = battle.presentation.renderer.src.squadron(fleet.id)
+	_check(not battle.rig.overview and sample_3d.pos == position_2d and sample_3d.heading == heading_2d
+		and state.has_move and state.move_to == destination and state.route == route,
+		"entering 3D mid-move keeps the interpolated pose and original order")
+	battle.update_sim(0.25)
+	var position_3d := fleet.pos
+	var heading_3d := fleet.heading
+	await _frames()
+	await _capture("79-live-move-3d")
+	battle.show_sector_extent()
+	battle.rig.advance(0.33)
+	await _frames()
+	_check(battle.rig.overview and position_3d != position_2d
+		and fleet.pos == position_3d and fleet.heading == heading_3d
+		and state.move_to == destination and state.route == route,
+		"returning to 2D preserves the advanced fleet pose and original order")
+	await _capture("80-live-move-return-2d")
 
 func _has_sector_home_menu(screen: Control) -> bool:
 	return screen.buttons.map(func(button: Button): return button.text) == ["적벽 방어전 · 강하의 마지막 교신", "적벽대전 3D", "설정"]
@@ -1222,6 +1302,36 @@ func _check_weapon_roles(sim: BattleSim) -> void:
 	_check(outgoing.hit and incoming.hit and outgoing.dmg == 180.0 and incoming.dmg == 180.0,
 		"mutual sorties from separate ticks resolve independently")
 
+func _check_obstacle_detour(sim: BattleSim) -> void:
+	var map := SectorMap.new()
+	var x := SectorMap.MAP.size.x * 0.16
+	var y := -SectorMap.MAP.size.y * 0.16
+	var start := BattleRules.quant_v(SectorMap.to_battle(Vector2(x, map.horizontal_axis(x)), sim.rs.world))
+	var destination := BattleRules.quant_v(SectorMap.to_battle(Vector2(map.vertical_axis(y), y), sim.rs.world))
+	map.free()
+	var terrain := sim.terrain
+	var waypoint := terrain.next_waypoint(start, destination)
+	if not _check(not terrain.can_traverse(start, destination) and waypoint.is_finite() and waypoint != destination,
+		"two clear lane points require a continuous detour around the obstacle"):
+		return
+	var fleet := sim.st.flag(0)
+	for other: FleetState in sim.st.fleets:
+		if other != fleet:
+			other.wait = 999999
+	fleet.pos = start
+	fleet.heading = (waypoint - start).angle()
+	sim.salvo.force_formation(fleet, "FRM-06")
+	sim.issue(BattleSim.command(0, [fleet.id], "move", -1, destination))
+	var traversable := true
+	for tick in BattleRules.ticks(60.0, sim.st.hz):
+		if not fleet.has_move:
+			break
+		var previous := fleet.pos
+		sim._fleet_phase(false)
+		traversable = traversable and terrain.can_traverse(previous, fleet.pos)
+	_check(traversable and not fleet.has_move and fleet.pos.distance_to(destination) < 0.08,
+		"movement routes around the blocker and reaches the original continuous destination")
+
 func _check_formation_movement(sim: BattleSim) -> void:
 	sim.terrain = null
 	var fleet := sim.st.flag(0)
@@ -1323,14 +1433,14 @@ func _has_compact_slots(original: Array, packed: Array, map_scale: float) -> boo
 
 func _map_covers_viewport(battle: Node) -> bool:
 	var view := root.get_visible_rect()
-	var half: Vector2 = view.size * battle.cam_z * 0.5
-	var low: Vector2 = battle.cam_pos - half
-	var high: Vector2 = battle.cam_pos + half
+	var low: Vector2 = battle.s2w(view.position)
+	var high: Vector2 = battle.s2w(view.end)
 	var field: Vector2 = battle.field()
 	return low.x >= -0.01 and low.y >= -0.01 and high.x <= field.x + 0.01 and high.y <= field.y + 0.01
 
 func _capture_result(battle: Node) -> void:
-	battle.presentation.hud.begin_battle()
+	if battle.G.state == "brief":
+		battle.presentation.hud.begin_battle()
 	battle.set_process(false)
 	var sim: BattleSim = battle.sim
 	sim.debug_damage(sim.st.flag(1).id, sim.st.flag(0).id, 10000000.0)
